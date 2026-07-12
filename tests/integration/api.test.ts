@@ -1,0 +1,242 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_INPUT_LENGTH } from '../../src/shared/constants';
+import { activityEventSchema } from '../../src/shared/schemas/activity';
+import { bootstrapResponseSchema, healthResponseSchema } from '../../src/shared/contracts/api';
+import { createTestApp, parseNdjson, type TestApp } from '../helpers/testApp';
+
+let ctx: TestApp | null = null;
+afterEach(async () => {
+  await ctx?.close();
+  ctx = null;
+});
+
+describe('health and bootstrap', () => {
+  it('health matches the shared contract', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    const parsed = healthResponseSchema.parse(res.json());
+    expect(parsed.schemaVersion).toBe(1);
+  });
+
+  it('bootstrap matches the contract, reports honest provider status, and leaks no secrets', async () => {
+    ctx = createTestApp({
+      modelProvider: 'anthropic',
+      anthropicApiKey: 'sk-ant-super-secret',
+      fastModelName: 'my-fast-model',
+    });
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/bootstrap' });
+    const body = bootstrapResponseSchema.parse(res.json());
+    expect(body.provider.mode).toBe('anthropic');
+    expect(body.activeProject?.name).toBe('JARVIS OS');
+    expect(res.body).not.toContain('sk-ant-super-secret');
+    expect(res.body).not.toContain('dataDir');
+  });
+
+  it('mock mode reports Demo Provider, never claiming Claude is connected', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/bootstrap' });
+    const body = bootstrapResponseSchema.parse(res.json());
+    expect(body.provider.mode).toBe('mock');
+    expect(body.provider.label).toContain('Demo');
+  });
+});
+
+describe('assistant stream', () => {
+  it('rejects empty and oversized input', async () => {
+    ctx = createTestApp();
+    const empty = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: '   ' },
+    });
+    expect(empty.statusCode).toBe(400);
+
+    const oversized = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'x'.repeat(MAX_INPUT_LENGTH + 1) },
+    });
+    expect(oversized.statusCode).toBe(400);
+  });
+
+  it('streams ordered, schema-valid NDJSON events for a chat request', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Good evening, how are you?' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('application/x-ndjson');
+    const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+    const types = events.map((e) => e.eventType);
+    expect(types).toEqual([
+      'request.accepted',
+      'route.selected',
+      'memory.loaded',
+      'model.started',
+      'response.completed',
+    ]);
+    // Chronologically ordered
+    const times = events.map((e) => e.occurredAt);
+    expect([...times].sort()).toEqual(times);
+    // Mock provider is honestly labeled
+    const modelStarted = events.find((e) => e.eventType === 'model.started');
+    expect(modelStarted?.payload).toMatchObject({ simulated: true });
+  });
+
+  it('runs the mail flow: tool events, pending action, permission required', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: {
+        input: 'Draft an email telling my collaborator the prototype will be ready tomorrow.',
+      },
+    });
+    const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+    const types = events.map((e) => e.eventType);
+    expect(types).toContain('tool.started');
+    expect(types).toContain('tool.completed');
+    expect(types).toContain('permission.required');
+    const permission = events.find((e) => e.eventType === 'permission.required');
+    if (permission?.eventType !== 'permission.required') throw new Error('missing permission');
+    expect(ctx.repos.pendingActions.findById(permission.payload.actionId)?.status).toBe('pending');
+  });
+
+  it('memory requests persist only after success and emit memory.saved', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Remember that I prefer approval before any external action.' },
+    });
+    const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+    expect(events.map((e) => e.eventType)).toContain('memory.saved');
+    const memories = ctx.repos.memories.listActive();
+    expect(memories).toHaveLength(1);
+    expect(memories[0]?.kind).toBe('preference');
+  });
+
+  it('anthropic mode without a key emits an honest request.failed event, not a mock fallback', async () => {
+    ctx = createTestApp({ modelProvider: 'anthropic', anthropicApiKey: null });
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Hello there' },
+    });
+    const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+    const failed = events.find((e) => e.eventType === 'request.failed');
+    expect(failed).toBeDefined();
+    if (failed?.eventType === 'request.failed') {
+      expect(failed.payload.errorCode).toBe('not_configured');
+    }
+    expect(events.map((e) => e.eventType)).not.toContain('response.completed');
+  });
+});
+
+describe('pending action decisions', () => {
+  async function createPendingAction(app: TestApp): Promise<string> {
+    const res = await app.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Draft an email to my collaborator saying hello' },
+    });
+    const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+    const permission = events.find((e) => e.eventType === 'permission.required');
+    if (permission?.eventType !== 'permission.required') throw new Error('no permission event');
+    return permission.payload.actionId;
+  }
+
+  it('approve records simulated_completed exactly once; duplicates conflict', async () => {
+    ctx = createTestApp();
+    const actionId = await createPendingAction(ctx);
+
+    const approve = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${actionId}/decision`,
+      payload: { decision: 'approve' },
+    });
+    expect(approve.statusCode).toBe(200);
+    expect(approve.json().action.status).toBe('simulated_completed');
+    expect(approve.json().action.decidedBy).toBe('local-owner');
+
+    const duplicate = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${actionId}/decision`,
+      payload: { decision: 'approve' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+
+    const conflicting = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${actionId}/decision`,
+      payload: { decision: 'cancel' },
+    });
+    expect(conflicting.statusCode).toBe(409);
+  });
+
+  it('cancel records cancelled', async () => {
+    ctx = createTestApp();
+    const actionId = await createPendingAction(ctx);
+    const cancel = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${actionId}/decision`,
+      payload: { decision: 'cancel' },
+    });
+    expect(cancel.json().action.status).toBe('cancelled');
+  });
+
+  it('unknown actions 404; invalid decisions 400', async () => {
+    ctx = createTestApp();
+    const missing = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${crypto.randomUUID()}/decision`,
+      payload: { decision: 'approve' },
+    });
+    expect(missing.statusCode).toBe(404);
+
+    const actionId = await createPendingAction(ctx);
+    const invalid = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${actionId}/decision`,
+      payload: { decision: 'yes' },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+});
+
+describe('memories and settings API', () => {
+  it('creates, lists, and archives memories through the API', async () => {
+    ctx = createTestApp();
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'preference', value: 'Approval before external actions' },
+    });
+    expect(created.statusCode).toBe(201);
+    const id = created.json().memory.id as string;
+
+    const list = await ctx.app.inject({ method: 'GET', url: '/api/memories' });
+    expect(list.json().memories).toHaveLength(1);
+
+    const archived = await ctx.app.inject({ method: 'DELETE', url: `/api/memories/${id}` });
+    expect(archived.json().memory.archivedAt).not.toBeNull();
+
+    const after = await ctx.app.inject({ method: 'GET', url: '/api/memories' });
+    expect(after.json().memories).toHaveLength(0);
+  });
+
+  it('persists settings updates', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'PUT',
+      url: '/api/settings',
+      payload: { autoSpeak: false },
+    });
+    expect(res.json().settings.autoSpeak).toBe(false);
+    const bootstrap = await ctx.app.inject({ method: 'GET', url: '/api/bootstrap' });
+    expect(bootstrap.json().settings.autoSpeak).toBe(false);
+  });
+});

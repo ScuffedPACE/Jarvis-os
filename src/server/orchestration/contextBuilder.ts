@@ -1,0 +1,80 @@
+import { CONTEXT_MEMORY_LIMIT, CONTEXT_MESSAGE_LIMIT } from '../../shared/constants';
+import type { Conversation, Memory, Project, RouteResult } from '../../shared/types';
+import type { Repositories } from '../repositories';
+import { JARVIS_PERSONALITY } from './personality';
+
+export interface BuiltContext {
+  system: string;
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  memoriesUsed: Memory[];
+  project: Project | null;
+}
+
+/**
+ * Selective, bounded context construction. Includes only: personality rules,
+ * the active project summary when relevant, a bounded set of relevant
+ * non-archived memories, the conversation summary if present, and the latest
+ * CONTEXT_MESSAGE_LIMIT messages. Never includes secrets, operational logs,
+ * raw activity records, or unrelated history. No embeddings — deterministic
+ * keyword relevance only.
+ */
+export function buildContext(
+  repos: Repositories,
+  _route: RouteResult,
+  conversation: Conversation,
+  input: string,
+): BuiltContext {
+  const project = repos.projects.findActive();
+  const memories = selectRelevantMemories(repos.memories.listActive(), input);
+
+  const sections: string[] = [JARVIS_PERSONALITY];
+
+  if (project) {
+    sections.push(`Active project: ${project.name}\nSummary: ${project.summary}`);
+  }
+  if (memories.length > 0) {
+    const lines = memories.map((m) => `- [${m.kind}] ${m.value}`);
+    sections.push(`Relevant saved memories:\n${lines.join('\n')}`);
+  }
+  if (conversation.summary) {
+    sections.push(`Conversation summary so far: ${conversation.summary}`);
+  }
+
+  const recent = repos.conversations
+    .listMessages(conversation.id, CONTEXT_MESSAGE_LIMIT)
+    .map((m) => ({ role: m.role, content: m.content }));
+
+  // The current user message is persisted before context construction, so it
+  // is already the last entry in `recent`.
+  return {
+    system: sections.join('\n\n'),
+    messages: recent.length > 0 ? recent : [{ role: 'user' as const, content: input }],
+    memoriesUsed: memories,
+    project,
+  };
+}
+
+/** Bounded keyword relevance: preferences always qualify; others by overlap. */
+export function selectRelevantMemories(memories: Memory[], input: string): Memory[] {
+  const words = new Set(
+    input
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 3),
+  );
+  const scored = memories.map((memory) => {
+    const haystack = `${memory.value} ${memory.tags.join(' ')} ${memory.memoryKey ?? ''}`
+      .toLowerCase()
+      .split(/[^a-z0-9]+/);
+    let score = memory.kind === 'preference' ? 1 : 0;
+    for (const token of haystack) {
+      if (words.has(token)) score += 1;
+    }
+    return { memory, score };
+  });
+  return scored
+    .filter((s) => s.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, CONTEXT_MEMORY_LIMIT)
+    .map((s) => s.memory);
+}

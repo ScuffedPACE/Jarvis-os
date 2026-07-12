@@ -21,6 +21,7 @@
     "restore": "tsx scripts/restore.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^0.111.0",
     "@fastify/static": "^10.1.0",
     "better-sqlite3": "^12.11.1",
     "fastify": "^5.10.0",

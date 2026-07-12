@@ -1,0 +1,196 @@
+import path from 'node:path';
+import fs from 'node:fs';
+import { PassThrough } from 'node:stream';
+import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { APP_VERSION } from '../shared/constants';
+import {
+  actionDecisionRequestSchema,
+  assistantRequestSchema,
+  bootstrapResponseSchema,
+  createMemoryRequestSchema,
+  healthResponseSchema,
+  updateSettingsRequestSchema,
+} from '../shared/contracts/api';
+import type { ServerConfig } from './config/env';
+import { openDatabase } from './persistence/db';
+import { currentSchemaVersion, runMigrations } from './persistence/migrate';
+import { seedDatabase } from './persistence/seed';
+import { createRepositories, type Repositories } from './repositories';
+import { createModelProvider, type ModelProvider } from './providers/model';
+import { RuleBasedRouter } from './orchestration/router';
+import { runAssistantRequest } from './orchestration/assistant';
+import { sendError } from './security/errors';
+
+export interface BuildAppResult {
+  app: FastifyInstance;
+  repos: Repositories;
+  provider: ModelProvider;
+}
+
+export function buildApp(config: ServerConfig): BuildAppResult {
+  const db = openDatabase(config.dataDir);
+  runMigrations(db);
+  const repos = createRepositories(db);
+  seedDatabase(repos);
+  const provider = createModelProvider(config);
+  const router = new RuleBasedRouter();
+
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 64 * 1024, // sensible request-body limit for a local prototype
+  });
+
+  app.addHook('onClose', async () => {
+    db.close();
+  });
+
+  // Normalized safe errors; no stack traces reach the browser in production.
+  app.setErrorHandler((error: unknown, _request, reply) => {
+    const err = error as { statusCode?: number; message?: string };
+    const status = err.statusCode && err.statusCode >= 400 ? err.statusCode : 500;
+    const message =
+      config.isProduction && status >= 500
+        ? 'Internal server error'
+        : (err.message ?? 'Internal server error');
+    void sendError(reply, status, status >= 500 ? 'internal_error' : 'request_error', message);
+  });
+
+  app.get('/api/health', async () => {
+    return healthResponseSchema.parse({
+      status: 'ok',
+      appVersion: APP_VERSION,
+      schemaVersion: currentSchemaVersion(db),
+      time: new Date().toISOString(),
+    });
+  });
+
+  app.get('/api/bootstrap', async () => {
+    const conversation = repos.conversations.findMostRecent();
+    // Provider status derives from real configuration and never contains
+    // secrets — validated against the shared schema on the way out.
+    return bootstrapResponseSchema.parse({
+      appVersion: APP_VERSION,
+      schemaVersion: currentSchemaVersion(db),
+      provider: provider.status(),
+      activeProject: repos.projects.findActive(),
+      conversation,
+      messages: conversation ? repos.conversations.listMessages(conversation.id, 50) : [],
+      settings: repos.settings.get(),
+      pendingActions: repos.pendingActions.listPending(),
+    });
+  });
+
+  app.post('/api/assistant/stream', async (request, reply) => {
+    const parsed = assistantRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0];
+      return sendError(reply, 400, 'invalid_request', issue?.message ?? 'Invalid request');
+    }
+
+    const stream = new PassThrough();
+    const abort = new AbortController();
+    request.raw.on('close', () => abort.abort());
+
+    void reply
+      .header('content-type', 'application/x-ndjson')
+      .header('cache-control', 'no-store')
+      .send(stream);
+
+    try {
+      await runAssistantRequest(
+        { repos, provider, router },
+        {
+          input: parsed.data.input,
+          conversationId: parsed.data.conversationId,
+          signal: abort.signal,
+        },
+        (event) => {
+          stream.write(`${JSON.stringify(event)}\n`);
+        },
+      );
+    } finally {
+      stream.end();
+    }
+    return reply;
+  });
+
+  app.get('/api/memories', async () => {
+    return { memories: repos.memories.listActive() };
+  });
+
+  app.post('/api/memories', async (request, reply) => {
+    const parsed = createMemoryRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'invalid_request', 'Invalid memory payload');
+    }
+    const memory = repos.memories.create({
+      kind: parsed.data.kind,
+      value: parsed.data.value,
+      memoryKey: parsed.data.memoryKey ?? null,
+      tags: parsed.data.tags ?? [],
+      projectId: parsed.data.projectId ?? null,
+      source: 'user_explicit',
+    });
+    return reply.status(201).send({ memory });
+  });
+
+  // DELETE archives — "forget" never destroys historical references.
+  app.delete('/api/memories/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const existing = repos.memories.findById(id);
+    if (!existing) {
+      return sendError(reply, 404, 'not_found', 'Memory not found');
+    }
+    const memory = repos.memories.archive(id);
+    return { memory };
+  });
+
+  app.put('/api/settings', async (request, reply) => {
+    const parsed = updateSettingsRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'invalid_request', 'Invalid settings payload');
+    }
+    return { settings: repos.settings.update(parsed.data) };
+  });
+
+  app.post('/api/actions/:actionId/decision', async (request, reply) => {
+    const { actionId } = request.params as { actionId: string };
+    const parsed = actionDecisionRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'invalid_request', 'Decision must be "approve" or "cancel"');
+    }
+    // The stored payload is authoritative; the client cannot substitute one.
+    // "local-owner" is a local actor label — no authentication exists, so
+    // this is a local event history, not a production audit trail.
+    const outcome = repos.pendingActions.decide(actionId, parsed.data.decision, 'local-owner');
+    if (!outcome.ok) {
+      switch (outcome.reason) {
+        case 'not_found':
+          return sendError(reply, 404, 'not_found', 'Action not found');
+        case 'expired':
+          return sendError(reply, 410, 'action_expired', 'This action has expired');
+        case 'already_decided':
+          return sendError(reply, 409, 'already_decided', 'This action was already decided');
+      }
+    }
+    return { action: outcome.action };
+  });
+
+  // Production: serve the built client from Fastify.
+  if (config.isProduction) {
+    const clientDir = path.resolve(process.cwd(), 'dist/client');
+    if (fs.existsSync(clientDir)) {
+      void app.register(fastifyStatic, { root: clientDir });
+      app.setNotFoundHandler((request, reply) => {
+        if (request.url.startsWith('/api/')) {
+          void sendError(reply, 404, 'not_found', 'Unknown API route');
+          return;
+        }
+        void reply.sendFile('index.html');
+      });
+    }
+  }
+
+  return { app, repos, provider };
+}
