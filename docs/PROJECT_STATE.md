@@ -5,43 +5,72 @@
 - Application version: 0.1.0
 - Schema version: 1
 - Branch: main
-- Working tree expectation: clean after each checkpoint commit.
+- Working tree expectation: clean after the Checkpoint 6 commit.
 
 ## Checkpoints
 
 | # | Scope | Status | Commit |
 |---|-------|--------|--------|
 | 1 | Repo, toolchain, shared contracts, config, SQLite migrations + repositories, docs | done | 3e9d539 |
-| 2 | Fastify API, orchestration, router, model providers, persistence/streaming tests | done | (this commit) |
-| 3 | Visual shell, Canvas sphere, state reducer, activity rail, status indicators | pending | — |
-| 4 | Push-to-talk, speech recognition, mic levels, TTS, interruption | pending | — |
-| 5 | Mock mail tool, pending action approval, memory save/archive, refresh persistence | pending | — |
-| 6 | Browser verification, backup/restore, full test gate, demo guide, final docs | pending | — |
+| 2 | Fastify API, orchestration, router, model providers, persistence/streaming tests | done | bf9c67d |
+| 3 | Visual shell, Canvas sphere, state reducer, activity rail, status indicators | done | ed2a5ae |
+| 4 | Voice pipeline verification (recognition/TTS lifecycle, interruption) + component truthfulness tests | done | 22543db |
+| 5 | E2E verification: approval flow, memory persistence across reload, error recovery, responsive layouts | done | 6d96033 |
+| 6 | Backup/restore, full test gate, demo guide, final documentation | done | (this commit) |
 
-## Tests run
+## Final verification gate (all run at Checkpoint 6)
 
-- Checkpoint 1: `npx vitest run tests/unit/server/persistence.test.ts` — 13 passed.
-- Checkpoint 2: `npx vitest run tests/unit/server tests/integration` — 5 files,
-  46 passed (router categories + fallback + schema rejection, provider
-  selection, mock labeling, Anthropic missing-config, context boundaries,
-  memory parse, health/bootstrap contracts, secret-leak check, NDJSON order,
-  mail approval flow incl. duplicate/conflict/expiry, memories/settings API).
-  `npx tsc --noEmit` and `npx eslint .` clean.
+| Command | Result |
+|---|---|
+| `npm run lint` | clean, 0 problems |
+| `npm run typecheck` | clean (tsc strict, noEmit) |
+| `npm test` | 10 files, **74 passed**, 0 failed, 0 skipped |
+| `npm run build` | client (vite) + server bundle (esbuild) succeeded |
+| `npm run test:e2e` | **10 passed**, 0 failed — chromium 1440×900 (7 tests), 1024×768 (1), 390×844 smoke (1×2 projects); browser console asserted error-free |
+
+Backup/restore additionally verified via the real CLI (`npm run backup` /
+`npm run restore`) against isolated test directories.
 
 ## Acceptance criteria
 
-- Verified so far: validated routing for every request; ordered truthful
-  activity events; server-recorded single-use approval; migration idempotency;
-  no secrets in API responses; honest provider status.
-- Unverified: everything client-side (checkpoints 3–6).
+Verified by automated tests and command runs:
+- Launches without source edits (`npm run dev` / `npm run build` + `npm start`).
+- Visual structure per brief; sphere driven by real application states.
+- Push-to-talk implemented with full typed fallback; speech hooks unit-tested
+  against mocked browser APIs (permission denial, silence, interruption,
+  synthesis failure keeps text).
+- Every request receives a schema-validated route; events are ordered,
+  truthful, and emitted only for operations that occurred.
+- Mock tools visibly labeled; simulated send completes only via a
+  server-recorded single-use decision (duplicates/conflicts 409, expiry 410).
+- Conversation, active project, settings, and memory survive reload (e2e).
+- Errors are understandable and recoverable (e2e).
+- No secret exposed in any API response or committed file; `.env`/`.data`
+  gitignored.
+- Migration idempotent; archived records never reseeded.
+- Backup/restore verified with manifests, checksums, force-gating, and
+  pre-restore backups, using isolated test data.
+
+Pending owner verification (environment cannot exercise these):
+- Real microphone capture, live transcription accuracy, audible TTS, and
+  spoken interruption in a headed Chrome session with real audio hardware.
+  Automated coverage mocks the browser speech APIs; the honest-failure paths
+  are tested. Follow docs/DEMO.md step 2 to verify by voice.
+- Real Anthropic model responses (`MODEL_PROVIDER=anthropic` +
+  `ANTHROPIC_API_KEY` + `FAST_MODEL_NAME`). Mock mode is fully verified;
+  Anthropic misconfiguration paths are tested (honest errors, no fallback).
 
 ## Known limitations
 
-- Local single-owner prototype; no authentication; mock integrations only.
-- Real Anthropic model verification pending an owner-supplied API key and
-  model names.
+- Single-owner localhost prototype: no auth, no encryption at rest; decision
+  records are a local event history, not an audit trail.
+- Browser speech recognition may be network-backed and browser-dependent.
+- Deterministic keyword router and keyword memory relevance (by design for
+  the MVP; both sit behind interfaces for later model-based replacements).
+- Mail/calendar/research/finance are Planned placeholders.
 
 ## Continuation point
 
-Checkpoint 1 in progress: persistence layer written; run focused persistence
-tests, then commit.
+No further MVP implementation remains. Next phase (only when the owner asks):
+Phase 2 — read-only real integrations, improved memory retrieval, or a
+model-based router behind the existing `Router` interface.

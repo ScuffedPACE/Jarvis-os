@@ -116,6 +116,16 @@ happens, and safe copies are persisted to `activity_events`.
 - No filesystem-reading endpoint, no URL-fetching endpoint, no dynamic code
   execution. Production responses carry normalized errors, not stack traces.
 
+## Backup and portability
+
+`npm run backup -- --output <dir>` uses SQLite's online backup API and writes
+a manifest (app version, schema version, created time, per-table counts,
+sha256 checksum). `npm run restore -- --input <dir> [--force]` validates the
+manifest and checksum, rejects unsupported schema versions, requires `--force`
+to replace an existing store (taking a pre-restore backup first), and
+validates record counts after restoring. Implementation:
+`src/server/persistence/backup.ts`; CLI wrappers in `scripts/`.
+
 ## Deferred features (later phases)
 
 Real mail/calendar connectors, semantic/vector memory retrieval, wake word,
