@@ -1,0 +1,370 @@
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import type { ActivityEvent } from '../../shared/schemas/activity';
+import type { BootstrapResponse } from '../../shared/contracts/api';
+import type { Message, PendingAction } from '../../shared/types';
+import {
+  decideAction,
+  fetchBootstrap,
+  streamAssistant,
+  updateSettings,
+} from '../services/api';
+import { appReducer, initialMachine } from './stateMachine';
+import { LeftNav, type NavView } from '../components/LeftNav';
+import { NeuralSphere } from '../components/NeuralSphere';
+import { StatusStrip } from '../components/StatusStrip';
+import { LowerWorkspace } from '../components/LowerWorkspace';
+import { ConversationPanel } from '../features/assistant/ConversationPanel';
+import { CommandInput } from '../features/assistant/CommandInput';
+import { ActivityRail } from '../features/activity/ActivityRail';
+import { ApprovalCard } from '../features/permissions/ApprovalCard';
+import { MemoryPanel } from '../features/memory/MemoryPanel';
+import { useSpeechInput } from '../features/voice/useSpeechInput';
+import { useSpeechOutput } from '../features/voice/useSpeechOutput';
+
+function greeting(): string {
+  const hour = new Date().getHours();
+  const part = hour < 5 ? 'evening' : hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+  return `Good ${part}, Farhan`;
+}
+
+const STATE_CAPTIONS: Record<string, string> = {
+  booting: 'Starting up…',
+  idle: 'Ready',
+  listening: 'Listening…',
+  transcribing: 'Transcript ready — edit or send',
+  routing: 'Analyzing your request',
+  thinking: 'Thinking',
+  executing: 'Executing tool',
+  permission: 'Awaiting your approval',
+  speaking: 'Speaking',
+  error: 'Attention needed',
+};
+
+export default function App() {
+  const [machine, dispatch] = useReducer(appReducer, initialMachine);
+  const [bootstrap, setBootstrap] = useState<BootstrapResponse | null>(null);
+  const [serverHealthy, setServerHealthy] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [conversationId, setConversationId] = useState<string | undefined>(undefined);
+  const [events, setEvents] = useState<ActivityEvent[]>([]);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [memoryCount, setMemoryCount] = useState(0);
+  const [view, setView] = useState<NavView>('home');
+  const [seededText, setSeededText] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const speechOutput = useSpeechOutput({
+    onStart: () => dispatch({ type: 'SPEECH_STARTED' }),
+    onBoundary: () => dispatch({ type: 'SPEECH_BOUNDARY' }),
+    onEnd: () => dispatch({ type: 'SPEECH_ENDED' }),
+    onError: (message) => {
+      dispatch({ type: 'SPEECH_ENDED' });
+      setNotice(message);
+    },
+  });
+
+  const speechInput = useSpeechInput({
+    onLevel: (level) => dispatch({ type: 'AUDIO_LEVEL_CHANGED', level }),
+    onPartial: (text) => dispatch({ type: 'PARTIAL_TRANSCRIPT', text }),
+    onFinal: (text) => {
+      dispatch({ type: 'FINAL_TRANSCRIPT', text });
+      setSeededText(text);
+    },
+    onEmpty: () => {
+      dispatch({ type: 'STOP_LISTENING' });
+      setNotice('I did not catch anything — try again or type instead.');
+    },
+    onError: (message) => dispatch({ type: 'FAILURE', message }),
+  });
+
+  const loadBootstrap = useCallback(() => {
+    fetchBootstrap()
+      .then((data) => {
+        setBootstrap(data);
+        setServerHealthy(true);
+        setMessages(data.messages);
+        setConversationId(data.conversation?.id);
+        setAutoSpeak(data.settings.autoSpeak);
+        const firstPending = data.pendingActions[0] ?? null;
+        setPendingAction(firstPending);
+        dispatch({ type: 'BOOTSTRAP_SUCCEEDED' });
+        if (firstPending) {
+          dispatch({ type: 'PERMISSION_REQUIRED', actionId: firstPending.id });
+        }
+      })
+      .catch(() => {
+        setServerHealthy(false);
+        dispatch({
+          type: 'BOOTSTRAP_FAILED',
+          message:
+            'Could not reach the JARVIS server. Make sure `npm run dev` is running, then retry.',
+        });
+      });
+  }, []);
+
+  useEffect(loadBootstrap, [loadBootstrap]);
+
+  const handleStreamEvent = useCallback(
+    (event: ActivityEvent): void => {
+      setEvents((previous) => [...previous, event]);
+      switch (event.eventType) {
+        case 'request.accepted':
+          setConversationId(event.payload.conversationId);
+          break;
+        case 'route.selected':
+          dispatch({ type: 'ROUTE_SELECTED' });
+          break;
+        case 'model.started':
+          dispatch({ type: 'MODEL_STARTED' });
+          break;
+        case 'tool.started':
+          dispatch({ type: 'TOOL_STARTED' });
+          break;
+        case 'permission.required':
+          setPendingAction({
+            id: event.payload.actionId,
+            requestId: event.requestId,
+            toolName: event.payload.tool,
+            actionType: event.payload.actionType,
+            payload: event.payload.draft,
+            status: 'pending',
+            expiresAt: event.payload.expiresAt,
+            createdAt: event.occurredAt,
+            decidedAt: null,
+            decidedBy: null,
+          });
+          dispatch({ type: 'PERMISSION_REQUIRED', actionId: event.payload.actionId });
+          break;
+        case 'memory.saved':
+          setMemoryCount((count) => count + 1);
+          break;
+        case 'response.completed': {
+          const message = event.payload.message;
+          setMessages((previous) => [...previous, message]);
+          dispatch({ type: 'RESPONSE_RECEIVED' });
+          break;
+        }
+        case 'request.failed':
+          dispatch({ type: 'FAILURE', message: event.payload.message });
+          break;
+        default:
+          break;
+      }
+    },
+    [],
+  );
+
+  const submit = useCallback(
+    (text: string): void => {
+      if (machine.state !== 'idle' && machine.state !== 'transcribing') return;
+      dispatch({ type: 'SUBMIT_REQUEST' });
+      setNotice(null);
+      // Optimistic local echo; the server persists the authoritative copy.
+      setMessages((previous) => [
+        ...previous,
+        {
+          id: `local-${Date.now()}`,
+          conversationId: conversationId ?? 'pending',
+          role: 'user',
+          content: text,
+          provider: null,
+          model: null,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+
+      const abort = new AbortController();
+      abortRef.current = abort;
+      let sawPermission = false;
+      let lastAssistant: Message | null = null;
+
+      streamAssistant(
+        text,
+        conversationId,
+        (event) => {
+          if (event.eventType === 'permission.required') sawPermission = true;
+          if (event.eventType === 'response.completed') lastAssistant = event.payload.message;
+          handleStreamEvent(event);
+        },
+        abort.signal,
+      )
+        .then(() => {
+          // Speak the answer only when no approval card is pending.
+          if (lastAssistant && !sawPermission && autoSpeak && speechOutput.synthesisSupported) {
+            speechOutput.speak(
+              (lastAssistant as Message).content,
+              bootstrap?.settings.voiceUri ?? null,
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          if (abort.signal.aborted) return; // user interrupted — already back to idle
+          dispatch({
+            type: 'FAILURE',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'The request failed. The server may be offline.',
+          });
+        });
+    },
+    [machine.state, conversationId, autoSpeak, speechOutput, bootstrap, handleStreamEvent],
+  );
+
+  const interrupt = useCallback((): void => {
+    abortRef.current?.abort();
+    speechInput.stop();
+    speechOutput.cancel();
+    dispatch({ type: 'INTERRUPT' });
+  }, [speechInput, speechOutput]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') interrupt();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [interrupt]);
+
+  const micPress = useCallback((): void => {
+    if (machine.state !== 'idle' && machine.state !== 'transcribing') return;
+    speechOutput.cancel();
+    dispatch({ type: 'START_LISTENING' });
+    speechInput.start();
+  }, [machine.state, speechInput, speechOutput]);
+
+  const micRelease = useCallback((): void => {
+    speechInput.stop();
+  }, [speechInput]);
+
+  const decide = useCallback(
+    async (decision: 'approve' | 'cancel'): Promise<void> => {
+      if (!pendingAction) return;
+      const updated = await decideAction(pendingAction.id, decision);
+      setPendingAction(null);
+      dispatch({ type: decision === 'approve' ? 'ACTION_APPROVED' : 'ACTION_CANCELLED' });
+      setNotice(
+        updated.status === 'simulated_completed'
+          ? 'Recorded: simulated send approved. Nothing was actually sent.'
+          : 'Cancelled — the draft was discarded and nothing was sent.',
+      );
+    },
+    [pendingAction],
+  );
+
+  const toggleAutoSpeak = useCallback((): void => {
+    const next = !autoSpeak;
+    setAutoSpeak(next);
+    updateSettings({ autoSpeak: next }).catch(() => {
+      setAutoSpeak(!next);
+      setNotice('Could not save the auto-speak setting.');
+    });
+  }, [autoSpeak]);
+
+  const provider = bootstrap?.provider ?? null;
+
+  return (
+    <div className="app">
+      <LeftNav
+        view={view === 'chat' ? 'chat' : view}
+        onNavigate={setView}
+        appState={machine.state}
+        voiceStatusLabel={speechInput.recognitionSupported ? 'push-to-talk ready' : 'unavailable'}
+      />
+
+      <main className="center">
+        <div className="center-header">
+          <span className="greeting">{greeting()}</span>
+          <span className={`state-chip${machine.state === 'error' ? ' error' : ''}`}>
+            {STATE_CAPTIONS[machine.state]}
+          </span>
+        </div>
+
+        {machine.state === 'error' && (
+          <div className="error-banner" role="alert">
+            <span>{machine.errorMessage ?? 'Something went wrong.'}</span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                if (bootstrap === null) loadBootstrap();
+                dispatch({ type: 'RECOVER' });
+              }}
+            >
+              Recover
+            </button>
+          </div>
+        )}
+        {notice && machine.state !== 'error' && (
+          <div className="error-banner" role="status" style={{ borderColor: 'var(--line-bright)', color: 'var(--text-dim)', background: 'var(--bg-panel)' }}>
+            <span>{notice}</span>
+            <button type="button" className="btn" onClick={() => setNotice(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        <div className="sphere-wrap">
+          <NeuralSphere
+            state={machine.state}
+            audioLevel={machine.audioLevel}
+            speechPulse={machine.speechPulse}
+          />
+          <span className="sphere-caption">{STATE_CAPTIONS[machine.state]}</span>
+          <span className="transcript-live" aria-live="polite">
+            {machine.state === 'listening' ? machine.partialTranscript || '…' : ''}
+          </span>
+        </div>
+
+        <ConversationPanel messages={messages} />
+
+        <CommandInput
+          appState={machine.state}
+          onSubmit={submit}
+          onInterrupt={interrupt}
+          micSupported={speechInput.recognitionSupported}
+          onMicPress={micPress}
+          onMicRelease={micRelease}
+          seededText={seededText}
+          onSeededTextConsumed={() => setSeededText('')}
+        />
+
+        <LowerWorkspace
+          project={bootstrap?.activeProject ?? null}
+          pendingActions={pendingAction ? [pendingAction] : []}
+          memoryCount={memoryCount}
+        />
+      </main>
+
+      <ActivityRail
+        events={events}
+        provider={provider}
+        serverHealthy={serverHealthy}
+        speechRecognitionSupported={speechInput.recognitionSupported}
+        speechSynthesisSupported={speechOutput.synthesisSupported}
+        schemaVersion={bootstrap?.schemaVersion ?? null}
+      />
+
+      <StatusStrip
+        appState={machine.state}
+        appVersion={bootstrap?.appVersion ?? null}
+        provider={provider}
+        serverHealthy={serverHealthy}
+        recognitionSupported={speechInput.recognitionSupported}
+        synthesisSupported={speechOutput.synthesisSupported}
+        autoSpeak={autoSpeak}
+        onToggleAutoSpeak={toggleAutoSpeak}
+      />
+
+      {machine.state === 'permission' && pendingAction && (
+        <ApprovalCard action={pendingAction} onDecide={decide} />
+      )}
+
+      {view === 'memory' && (
+        <MemoryPanel onClose={() => setView('home')} onCountChange={setMemoryCount} />
+      )}
+    </div>
+  );
+}
