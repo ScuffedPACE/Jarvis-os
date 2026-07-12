@@ -16,7 +16,7 @@
 | 3 | Visual shell, Canvas sphere, state reducer, activity rail, status indicators | done | ed2a5ae |
 | 4 | Voice pipeline verification (recognition/TTS lifecycle, interruption) + component truthfulness tests | done | 22543db |
 | 5 | E2E verification: approval flow, memory persistence across reload, error recovery, responsive layouts | done | 6d96033 |
-| 6 | Backup/restore, full test gate, demo guide, final documentation | done | (this commit) |
+| 6 | Backup/restore, full test gate, demo guide, final documentation | done | b358ae5 |
 
 ## Final verification gate (all run at Checkpoint 6)
 
