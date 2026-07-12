@@ -1,0 +1,123 @@
+# JARVIS OS — Architecture
+
+Local, single-owner, desktop-first browser prototype. One npm project with
+clear client / server / shared boundaries. No cloud services, no
+authentication, no real external integrations in this MVP.
+
+## Components and boundaries
+
+```
+Browser (React + Vite, 127.0.0.1:5173 in dev)
+  ├─ app state machine (typed reducer; visual state derives from real events)
+  ├─ neural sphere (Canvas 2D, driven by app state + measured mic level)
+  ├─ voice pipeline (Web Speech API recognition + synthesis, push-to-talk)
+  └─ activity rail (renders NDJSON events from the server, in order)
+        │  /api proxy (dev) or same-origin (prod)
+        ▼
+Fastify server (127.0.0.1:8787)
+  ├─ api/            HTTP routes, shared-contract validation, safe errors
+  ├─ orchestration/  request pipeline: route → context → provider/tool → events
+  │    ├─ router     deterministic rule-based, behind an interface
+  │    └─ context    bounded, selective context construction
+  ├─ providers/
+  │    ├─ model/     ModelProvider interface: MockModelProvider, AnthropicModelProvider
+  │    └─ tools/     ToolAdapter interface: MockMailTool (simulated only)
+  ├─ repositories/   prepared-statement access per table
+  ├─ persistence/    better-sqlite3 open, ordered transactional migrations, seed
+  └─ security/       error normalization; secrets stay server-side
+        │
+        ▼
+SQLite (JARVIS_DATA_DIR/jarvis.db, default ./.data — gitignored)
+```
+
+Shared contracts live in `src/shared` (Zod schemas + inferred types) and are
+the single source of truth for the router result, activity-event envelopes,
+entities, and every API request/response.
+
+## State machine (client)
+
+States: `booting, idle, listening, transcribing, routing, thinking, executing,
+permission, speaking, error`.
+
+Events include: BOOTSTRAP_SUCCEEDED/FAILED, START/STOP_LISTENING,
+AUDIO_LEVEL_CHANGED, PARTIAL/FINAL_TRANSCRIPT, SUBMIT_REQUEST, ROUTE_SELECTED,
+MODEL_STARTED, TOOL_STARTED, PERMISSION_REQUIRED, ACTION_APPROVED,
+ACTION_CANCELLED, RESPONSE_RECEIVED, SPEECH_STARTED, SPEECH_BOUNDARY,
+SPEECH_ENDED, INTERRUPT, FAILURE, RECOVER.
+
+Invariants:
+- One active assistant request at a time.
+- INTERRUPT safely cancels fetch/recognition/speech and preserves transcript.
+- A consequential action completes only via a server-recorded decision.
+- Errors never silently become success.
+- Visual state derives from application events, never from decorative timers.
+- Indeterminate progress is allowed; fabricated percentages are not.
+
+## Router contract
+
+One Zod schema (`src/shared/schemas/route.ts`): schemaVersion, requestId,
+intent (chat | project | tool | deep_reasoning | memory), specialist,
+execution (direct | model | mock_tool | memory_write), risk, requiresApproval,
+confidence (0–1), reasonCode (enumerated, user-safe — never chain-of-thought).
+
+MVP router is deterministic and rule-based, behind a `Router` interface so a
+model-based router can replace it later.
+
+## Provider interfaces
+
+`ModelProvider`: id/label, `status()` (configured, error — no secrets),
+`complete(request)` with timeout + AbortSignal, normalized errors.
+- `MockModelProvider` — always available, responses clearly labeled "Demo
+  Provider". Used by all automated tests.
+- `AnthropicModelProvider` — requires ANTHROPIC_API_KEY + configured model
+  names; reports an honest configuration error when missing; never silently
+  falls back to mock.
+
+`ToolAdapter`: named tools with `simulated: true` labeling. `MockMailTool`
+drafts an email deterministically and never sends anything.
+
+## Persistence model
+
+SQLite is the source of truth; localStorage holds nothing permanent.
+Schema v1 tables: schema_migrations, projects, conversations, messages,
+memories, pending_actions, activity_events, settings. UUID ids, UTC ISO
+timestamps, foreign keys ON, prepared statements everywhere.
+
+Migrations are ordered `.sql` files applied transactionally and recorded in
+`schema_migrations`; startup re-runs are no-ops. Seeding uses a fixed project
+id and never recreates archived records.
+
+## Approval flow (mock mail)
+
+1. Router selects the mail specialist → MockMailTool creates a draft.
+2. Server stores a `pending_actions` row (status `pending`, TTL 10 minutes).
+3. UI shows the draft + approval card; the payload shown is the stored one.
+4. `POST /api/actions/:id/decision` records `simulated_completed` or
+   `cancelled`. Single-use; expired or repeated decisions get 409/410-style
+   conflict responses. Approval is never inferred from model text and the
+   client cannot substitute a payload.
+5. Nothing is ever externally sent. Decision history is a local event history,
+   not a production audit trail (no authentication exists).
+
+## Activity stream
+
+`POST /api/assistant/stream` returns NDJSON. Each line is a validated
+envelope: schemaVersion, requestId, eventId, eventType, occurredAt, safe
+label, typed payload. Events are emitted only when the operation actually
+happens, and safe copies are persisted to `activity_events`.
+
+## Security boundaries
+
+- Binds to 127.0.0.1. Single-owner local prototype; not hardened for network
+  hosting, multi-user access, or production.
+- API keys exist only in server-side env; never in `VITE_` vars, health or
+  bootstrap responses, logs, or the repository.
+- Request bodies are limited; user input capped at 8,000 characters.
+- No filesystem-reading endpoint, no URL-fetching endpoint, no dynamic code
+  execution. Production responses carry normalized errors, not stack traces.
+
+## Deferred features (later phases)
+
+Real mail/calendar connectors, semantic/vector memory retrieval, wake word,
+multi-user auth, encryption at rest, model-based router, business dashboards,
+mobile parity.

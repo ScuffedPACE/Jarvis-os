@@ -1,0 +1,99 @@
+import { z } from 'zod';
+
+const isoTimestamp = z.string();
+
+export const projectSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  summary: z.string(),
+  status: z.enum(['active', 'paused', 'done']),
+  isActive: z.boolean(),
+  createdAt: isoTimestamp,
+  updatedAt: isoTimestamp,
+  archivedAt: isoTimestamp.nullable(),
+});
+
+export const messageRoleSchema = z.enum(['user', 'assistant']);
+
+export const messageSchema = z.object({
+  id: z.string().uuid(),
+  conversationId: z.string().uuid(),
+  role: messageRoleSchema,
+  content: z.string(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  createdAt: isoTimestamp,
+});
+
+export const conversationSchema = z.object({
+  id: z.string().uuid(),
+  projectId: z.string().uuid().nullable(),
+  title: z.string(),
+  summary: z.string().nullable(),
+  createdAt: isoTimestamp,
+  updatedAt: isoTimestamp,
+  archivedAt: isoTimestamp.nullable(),
+});
+
+export const memoryKindSchema = z.enum(['preference', 'fact', 'decision', 'note']);
+export const memorySourceSchema = z.enum(['user_explicit', 'seed']);
+
+export const memorySchema = z.object({
+  id: z.string().uuid(),
+  kind: memoryKindSchema,
+  memoryKey: z.string().nullable(),
+  value: z.string(),
+  tags: z.array(z.string()),
+  source: memorySourceSchema,
+  projectId: z.string().uuid().nullable(),
+  createdAt: isoTimestamp,
+  updatedAt: isoTimestamp,
+  archivedAt: isoTimestamp.nullable(),
+});
+
+export const mailDraftSchema = z.object({
+  to: z.string(),
+  subject: z.string(),
+  body: z.string(),
+});
+
+export const pendingActionStatusSchema = z.enum([
+  'pending',
+  'simulated_completed',
+  'cancelled',
+  'expired',
+]);
+
+export const pendingActionSchema = z.object({
+  id: z.string().uuid(),
+  requestId: z.string().uuid(),
+  toolName: z.string(),
+  actionType: z.string(),
+  payload: mailDraftSchema,
+  status: pendingActionStatusSchema,
+  expiresAt: isoTimestamp,
+  createdAt: isoTimestamp,
+  decidedAt: isoTimestamp.nullable(),
+  decidedBy: z.string().nullable(),
+});
+
+export const settingsSchema = z.object({
+  autoSpeak: z.boolean(),
+  voiceUri: z.string().nullable(),
+});
+
+export const defaultSettings: Settings = {
+  autoSpeak: true,
+  voiceUri: null,
+};
+
+export type Project = z.infer<typeof projectSchema>;
+export type Message = z.infer<typeof messageSchema>;
+export type MessageRole = z.infer<typeof messageRoleSchema>;
+export type Conversation = z.infer<typeof conversationSchema>;
+export type Memory = z.infer<typeof memorySchema>;
+export type MemoryKind = z.infer<typeof memoryKindSchema>;
+export type MailDraft = z.infer<typeof mailDraftSchema>;
+export type PendingAction = z.infer<typeof pendingActionSchema>;
+export type PendingActionStatus = z.infer<typeof pendingActionStatusSchema>;
+export type Settings = z.infer<typeof settingsSchema>;
