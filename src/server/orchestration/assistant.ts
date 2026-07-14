@@ -6,7 +6,7 @@ import type { Repositories } from '../repositories';
 import type { ModelProvider } from '../providers/model';
 import { ModelProviderError } from '../providers/model';
 import { MockMailTool } from '../providers/tools/mockMailTool';
-import { detectSensitive } from '../security/sensitive';
+import { detectSensitive } from '../../shared/security/sensitive';
 import { buildContext } from './contextBuilder';
 import type { Router } from './router';
 

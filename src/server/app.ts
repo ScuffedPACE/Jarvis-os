@@ -13,7 +13,7 @@ import {
   healthResponseSchema,
   updateSettingsRequestSchema,
 } from '../shared/contracts/api';
-import { detectSensitive } from './security/sensitive';
+import { detectSensitive } from '../shared/security/sensitive';
 import { validateProjectRoot } from './security/paths';
 import { buildProjectProfile } from './projects/profile';
 import { pendingActionStatusSchema } from '../shared/schemas/entities';

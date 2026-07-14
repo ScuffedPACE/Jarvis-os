@@ -53,11 +53,11 @@ describe('LeftNav planned labeling', () => {
     );
     const files = screen.getByRole('button', { name: /Files/ });
     expect(files).toBeDisabled();
-    expect(screen.getAllByText('Planned').length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByRole('button', { name: /Home/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Mail/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Calendar/ })).toBeEnabled();
-    expect(screen.getByRole('button', { name: /Projects/ })).toBeEnabled();
+    expect(screen.getAllByText('Planned').length).toBe(2); // Files, Research
+    expect(screen.getByRole('button', { name: /Research/ })).toBeDisabled();
+    for (const name of ['Home', 'Mail', 'Calendar', 'Projects', 'Tasks', 'Trading', 'Settings']) {
+      expect(screen.getByRole('button', { name: new RegExp(name) })).toBeEnabled();
+    }
   });
 });
 

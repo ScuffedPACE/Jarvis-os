@@ -21,8 +21,12 @@ import { MemoryPanel } from '../features/memory/MemoryPanel';
 import { ProjectsPanel } from '../features/projects/ProjectsPanel';
 import { MailPanel } from '../features/google/MailPanel';
 import { CalendarPanel } from '../features/google/CalendarPanel';
+import { TasksPanel } from '../features/tasks/TasksPanel';
+import { TradingPanel } from '../features/trading/TradingPanel';
+import { SettingsPanel } from '../features/settings/SettingsPanel';
 import { useSpeechInput } from '../features/voice/useSpeechInput';
 import { useSpeechOutput } from '../features/voice/useSpeechOutput';
+import { detectSensitive } from '../../shared/security/sensitive';
 
 function greeting(): string {
   const hour = new Date().getHours();
@@ -53,6 +57,8 @@ export default function App() {
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
   const [explanationDepth, setExplanationDepth] = useState<ExplanationDepth>('normal');
+  const [speechRate, setSpeechRate] = useState(1);
+  const [voiceUri, setVoiceUri] = useState<string | null>(null);
   const [memoryCount, setMemoryCount] = useState(0);
   const [view, setView] = useState<NavView>('home');
   const [seededText, setSeededText] = useState('');
@@ -82,6 +88,8 @@ export default function App() {
         setConversationId(data.conversation?.id);
         setAutoSpeak(data.settings.autoSpeak);
         setExplanationDepth(data.settings.explanationDepth);
+        setSpeechRate(data.settings.speechRate);
+        setVoiceUri(data.settings.voiceUri);
         const firstPending = data.pendingActions[0] ?? null;
         setPendingAction(firstPending);
         dispatch({ type: 'BOOTSTRAP_SUCCEEDED' });
@@ -182,10 +190,16 @@ export default function App() {
         .then(() => {
           // Speak the answer only when no approval card is pending.
           if (lastAssistant && !sawPermission && autoSpeak && speechOutput.synthesisSupported) {
-            speechOutput.speak(
-              (lastAssistant as Message).content,
-              bootstrap?.settings.voiceUri ?? null,
-            );
+            const content = (lastAssistant as Message).content;
+            // Never read likely-sensitive content aloud without warning.
+            const sensitive = detectSensitive(content);
+            if (sensitive) {
+              setNotice(
+                `I didn't read that reply aloud because ${sensitive.reason}. The text above is unaffected.`,
+              );
+            } else {
+              speechOutput.speak(content, voiceUri, speechRate);
+            }
           }
         })
         .catch((error: unknown) => {
@@ -202,7 +216,7 @@ export default function App() {
           requestActiveRef.current = false;
         });
     },
-    [machine.state, conversationId, autoSpeak, speechOutput, bootstrap, handleStreamEvent],
+    [machine.state, conversationId, autoSpeak, speechOutput, voiceUri, speechRate, handleStreamEvent],
   );
 
   const speechInput = useSpeechInput({
@@ -411,6 +425,26 @@ export default function App() {
 
       {view === 'calendar' && (
         <CalendarPanel onClose={() => setView('home')} onActionCreated={handlePanelAction} />
+      )}
+
+      {view === 'tasks' && (
+        <TasksPanel onClose={() => setView('home')} onDecide={handlePanelAction} />
+      )}
+
+      {view === 'trading' && <TradingPanel onClose={() => setView('home')} />}
+
+      {view === 'settings' && (
+        <SettingsPanel
+          onClose={() => setView('home')}
+          settings={{ autoSpeak, voiceUri, speechRate, explanationDepth }}
+          onSettingsChanged={(s) => {
+            setAutoSpeak(s.autoSpeak);
+            setVoiceUri(s.voiceUri);
+            setSpeechRate(s.speechRate);
+            setExplanationDepth(s.explanationDepth);
+          }}
+          providerLabel={provider?.label ?? 'unknown'}
+        />
       )}
     </div>
   );

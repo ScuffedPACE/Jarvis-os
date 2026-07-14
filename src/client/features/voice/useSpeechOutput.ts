@@ -10,7 +10,7 @@ export interface SpeechOutputCallbacks {
 
 export interface SpeechOutput {
   synthesisSupported: boolean;
-  speak: (text: string, voiceUri: string | null) => void;
+  speak: (text: string, voiceUri: string | null, rate?: number) => void;
   cancel: () => void;
 }
 
@@ -40,7 +40,7 @@ export function useSpeechOutput(callbacks: SpeechOutputCallbacks): SpeechOutput 
   useEffect(() => cancel, [cancel]);
 
   const speak = useCallback(
-    (text: string, voiceUri: string | null) => {
+    (text: string, voiceUri: string | null, rate = 1) => {
       if (!supported) {
         cbRef.current.onError('Speech output is not supported in this browser.');
         return;
@@ -55,6 +55,7 @@ export function useSpeechOutput(callbacks: SpeechOutputCallbacks): SpeechOutput 
 
       const utterance = new SpeechSynthesisUtterance(text);
       utteranceRef.current = utterance; // keep a reference so events keep firing
+      utterance.rate = Math.min(2, Math.max(0.5, rate));
 
       if (voiceUri) {
         const voice = window.speechSynthesis.getVoices().find((v) => v.voiceURI === voiceUri);
