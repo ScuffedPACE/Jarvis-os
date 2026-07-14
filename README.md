@@ -1,14 +1,32 @@
-# JARVIS OS — Experience MVP (v0.1.0)
+# JARVIS OS (v0.2.0)
 
-A voice-first personal AI command center prototype for Farhan Ali: a dark,
-cinematic desktop interface with an animated neural sphere, push-to-talk voice
-input, spoken responses, deterministic request routing, an honest activity
-feed, SQLite-backed memory, and one simulated mail workflow gated behind a
-server-recorded approval.
+A private, standalone, voice-first personal AI assistant for Farhan Ali,
+running entirely on his own computer:
 
-**This is a local, single-owner prototype.** There is no authentication, no
-encryption at rest, and no real external integration. It binds to 127.0.0.1
-and is not safe to host on a network.
+- **Real local intelligence** — Ollama (qwen3-8B) answers everything by
+  default; no cloud, no API key, no cost. An optional bridge can use the
+  locally installed Claude Code CLI for deep analysis, and the Claude API
+  remains an optional paid upgrade.
+- **Voice** — push-to-talk with auto-submit, spoken replies (selectable
+  voice and speed), Esc interruption, and a guard that never reads
+  secret-looking content aloud.
+- **Memory with provenance** — categorized, searchable, editable; duplicates
+  refused; sensitive content never stored silently.
+- **Project understanding** — register any local folder; JARVIS inspects it
+  read-only (secrets always skipped) and explains what it does, what changed,
+  and what needs attention.
+- **Mail & Calendar** — official Google OAuth, read-only first; every send,
+  archive, delete, or event change requires an explicit single-use approval
+  and lands in an audit trail.
+- **Trading-bot monitoring** — reads a bot-written status report and explains
+  it honestly; JARVIS cannot trade (no execution path exists).
+- **Honesty everywhere** — every answer is attributed to the provider that
+  produced it; disconnected services say so; nothing simulates success.
+
+**Single-owner, local machine only.** It binds to 127.0.0.1 (with CSRF and
+DNS-rebinding defenses) but has no authentication — do not host it on a
+network. See [docs/SECURITY.md](docs/SECURITY.md) and
+[docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Prerequisites
 
@@ -155,6 +173,13 @@ replacing anything.
 
 ## Documentation
 
-- `docs/ARCHITECTURE.md` — components, contracts, state machine, boundaries
-- `docs/DEMO.md` — the three-minute demo script
+- `docs/OWNER_GUIDE.md` — how to use everything, in plain language
+- `docs/ARCHITECTURE.md` — components, contracts, boundaries (+ plain-English map)
+- `docs/INTEGRATIONS.md` — Google setup, Claude CLI bridge, projects, trading
+- `docs/PRIVACY.md` — where data lives, what leaves the machine, your controls
+- `docs/SECURITY.md` — enforced boundaries and review results
+- `docs/TROUBLESHOOTING.md` — fixes for common problems
+- `docs/BACKUP_AND_RESTORE.md` — backup, restore, export, delete
+- `docs/TRADING_MONITOR_INTERFACE.md` — how a future bot connects
+- `docs/DEMO.md` — the three-minute demo script (mock mode)
 - `docs/PROJECT_STATE.md` — build state, checkpoints, verification status

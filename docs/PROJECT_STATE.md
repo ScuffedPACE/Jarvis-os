@@ -1,112 +1,76 @@
 # JARVIS OS — Project State
 
-- Product source of truth: "JARVIS OS — Master Product Brief & Rapid Build
-  Plan" v0.1, dated July 12, 2026 (owner: Farhan Ali).
-- Application version: 0.1.0
-- Schema version: 1
-- Branch: main
-- Working tree expectation: clean after the Checkpoint 7 commit.
+- Application version: 0.2.0 · SQLite schema version: 4 · Branch: main
+- Working tree expectation: clean after the Section 13 documentation commit.
+- Product lineage: MVP brief v0.1 (July 12, 2026) → Checkpoint 7 local
+  Ollama provider (July 14) → **Complete Standalone Assistant Build**
+  (July 14, this state).
 
-## Checkpoints
+## Build history
 
-| # | Scope | Status | Commit |
-|---|-------|--------|--------|
-| 1 | Repo, toolchain, shared contracts, config, SQLite migrations + repositories, docs | done | 3e9d539 |
-| 2 | Fastify API, orchestration, router, model providers, persistence/streaming tests | done | bf9c67d |
-| 3 | Visual shell, Canvas sphere, state reducer, activity rail, status indicators | done | ed2a5ae |
-| 4 | Voice pipeline verification (recognition/TTS lifecycle, interruption) + component truthfulness tests | done | 22543db |
-| 5 | E2E verification: approval flow, memory persistence across reload, error recovery, responsive layouts | done | 6d96033 |
-| 6 | Backup/restore, full test gate, demo guide, final documentation | done | b358ae5 |
-| 7 | Local Ollama model provider (`MODEL_PROVIDER=ollama`), request-cancellation fix, docs | done | this commit |
-
-## Final verification gate (all re-run at Checkpoint 7)
-
-| Command | Result |
+| Stage | Commit |
 |---|---|
-| `npm run lint` | clean, 0 problems |
-| `npm run typecheck` | clean (tsc strict, noEmit) |
-| `npm test` | 11 files, **91 passed**, 0 failed, 0 skipped |
-| `npm run build` | client (vite) + server bundle (esbuild) succeeded |
-| `npm run test:e2e` | **10 passed**, 0 failed — chromium 1440×900 (7 tests), 1024×768 (1), 390×844 smoke (1×2 projects); browser console asserted error-free |
+| MVP checkpoints 1–6 (v0.1.0, schema 1) | 3e9d539 … b358ae5 |
+| Checkpoint 7: local Ollama provider | db7d948 |
+| Voice fixes: auto-submit, duplicate guard, resilient TTS (owner-verified by ear) | 65c59de |
+| Section 1: one-step launcher, keep-alive, clean shutdown | 82215e5 |
+| Section 2: identity layer + explanation depth | af4da4d |
+| Section 3: memory v2 (categories, provenance, dedupe, sensitive gate; schema 2) | b1d2fe8 |
+| Section 8: unified approval/audit system (schema 3) | 0b00ec8 |
+| Section 4: read-only project inspection + health dashboard (schema 4) | a529d4a |
+| Section 5: optional Claude CLI bridge (disabled by default) | e3567ef |
+| Section 9: trading-monitor framework (execution impossible) | 364b226 |
+| Sections 6–7: Gmail + Calendar OAuth, approval-gated actions | e9f8ac3 |
+| Sections 10–11: voice preferences, sensitive-speech guard, dashboard panels | 76e50f3 |
+| Section 12: CSRF/DNS-rebinding hardening, npm audit clean | cad3cb5 |
+| Section 13: documentation suite | this commit |
 
-## Checkpoint 7 — Local Ollama provider
+## Verification state
 
-- `OllamaModelProvider` behind the existing `ModelProvider` interface:
-  browser → Fastify → Ollama `/api/chat` (loopback only, NDJSON stream
-  assembled server-side, `think: false`, `num_ctx` 4096, no CLI subprocess,
-  no cloud, no keys). Explicit selection via `MODEL_PROVIDER=ollama`; mock
-  and anthropic remain; failures are honest normalized errors — never a
-  silent fallback to Demo.
-- Fixed a latent request-cancellation bug in `/api/assistant/stream`:
-  `request.raw.on('close')` fires on normal request completion in modern
-  Node, aborting every signal-respecting provider instantly. Abort is now
-  driven by socket close (real client disconnect). The mock provider ignores
-  the signal, which is why this never surfaced before — it would also have
-  broken real Anthropic use.
-- Real-hardware verification (owner machine, 2026-07-14): Windows,
-  Ryzen 7 3700X, Radeon RX 5700 8 GB, Ollama with `qwen3:8b-q4_K_M` 100% on
-  GPU. Direct API smoke test: cold ≈ 18 s (model load), warm ≈ 0.5 s.
-  Headless-Chromium check against the production build at 1440×900:
-  status strip and System Status show "Local Ollama (qwen3:8b-q4_K_M)", a
-  typed prompt produced a real local response attributed
-  "Local Ollama · qwen3:8b-q4_K_M" (no Demo/Simulated label), warm
-  end-to-end ≈ 1.9 s, browser console error-free.
-- Local answer quality is below Claude; the Anthropic provider remains the
-  optional higher-quality path.
+Full gate at every section commit; latest: lint clean, typecheck clean
+(strict), **156 unit/integration tests**, production build, **10 Playwright
+e2e** (1440×900 / 1024×768 / 390×844, console asserted error-free).
+`npm audit`: 0 vulnerabilities.
 
-Backup/restore additionally verified via the real CLI (`npm run backup` /
-`npm run restore`) against isolated test directories.
+Live-verified against real services on the owner's machine:
+- Ollama qwen3:8b-q4_K_M end-to-end (typed + voice, honest attribution,
+  warm ≈1–3 s); launcher start/stop/status/duplicate-prevention cycle;
+- project inspection of this repository (correct profile, health, commits)
+  and chat explanation of it via the local model;
+- all dashboard panels rendering honest connected/disconnected states with
+  a clean browser console;
+- operational data migrated v1→v4 in place (pre-migration backup at
+  `backups/pre-schema-v2`).
 
-## Acceptance criteria
+Owner-verified by ear (2026-07-14): push-to-talk, transcription, single
+auto-submit, spoken Local Ollama reply, Esc interruption.
 
-Verified by automated tests and command runs:
-- Launches without source edits (`npm run dev` / `npm run build` + `npm start`).
-- Visual structure per brief; sphere driven by real application states.
-- Push-to-talk implemented with full typed fallback; speech hooks unit-tested
-  against mocked browser APIs (permission denial, silence, interruption,
-  synthesis failure keeps text).
-- Every request receives a schema-validated route; events are ordered,
-  truthful, and emitted only for operations that occurred.
-- Mock tools visibly labeled; simulated send completes only via a
-  server-recorded single-use decision (duplicates/conflicts 409, expiry 410).
-- Conversation, active project, settings, and memory survive reload (e2e).
-- Errors are understandable and recoverable (e2e).
-- No secret exposed in any API response or committed file; `.env`/`.data`
-  gitignored.
-- Migration idempotent; archived records never reseeded.
-- Backup/restore verified with manifests, checksums, force-gating, and
-  pre-restore backups, using isolated test data.
+## Pending owner verification (environment cannot exercise these)
 
-Owner-verified by voice on real hardware (2026-07-14, Chrome on Windows):
-microphone capture, accurate live transcription, push-to-talk release
-auto-submitting exactly once, audible TTS of a real Local Ollama response,
-and Esc interrupting speech back to READY. During this verification two
-client fixes were made and confirmed: (1) releasing the mic now submits the
-final transcript automatically (it previously only seeded the input box),
-with a synchronous in-flight guard that also fixes duplicate submissions
-from rapid double-clicks; (2) speech output is hardened against Chrome's
-silent-failure modes (resume-before-speak, no unnecessary cancel, and a
-watchdog that reports honestly when synthesis never starts).
-
-Pending owner verification (environment cannot exercise these):
-- Real Anthropic model responses (`MODEL_PROVIDER=anthropic` +
-  `ANTHROPIC_API_KEY` + `FAST_MODEL_NAME`). Mock mode is fully verified;
-  Anthropic misconfiguration paths are tested (honest errors, no fallback).
+1. **Google**: complete the one-time OAuth setup (docs/INTEGRATIONS.md),
+   connect read-only, browse/summarize real mail and calendar; optionally
+   enable actions and approve a real send/event.
+2. **Claude CLI bridge**: `claude --version` in a terminal, set
+   `CLAUDE_CLI_ENABLED=true`, ask for a deep analysis, approve the context
+   card. (The CLI was not on this session's PATH.)
+3. **Voice preferences by ear**: pick a voice and rate in Settings, confirm
+   the preview and spoken replies.
 
 ## Known limitations
 
-- Single-owner localhost prototype: no auth, no encryption at rest; decision
-  records are a local event history, not an audit trail.
-- Browser speech recognition may be network-backed and browser-dependent.
-- Deterministic keyword router and keyword memory relevance (by design for
-  the MVP; both sit behind interfaces for later model-based replacements).
-- Mail/calendar/research/finance are Planned placeholders.
+- Local model quality (qwen3-8B) is below Claude for hard reasoning; the
+  deterministic keyword router and keyword memory relevance remain by design
+  (both behind interfaces).
+- No authentication / encryption at rest — single-owner machine only.
+- Chrome speech recognition is network-backed; local Whisper is a designed,
+  not-yet-installed optional module (requires owner approval; ~0.5–1.5 GB).
+- Files and Research nav areas remain honestly Planned.
+- Trading execution is deliberately impossible until the owner builds and
+  registers an executor.
 
 ## Continuation point
 
-MVP plus the Checkpoint 7 local Ollama provider are complete. Next phase
-(only when the owner asks): Phase 2 — read-only real integrations, improved
-memory retrieval, or a model-based router behind the existing `Router`
-interface. Remaining owner verification: voice-by-ear per docs/DEMO.md step 2,
-and optional real Anthropic mode (now also exercising the fixed cancellation
-path).
+The standalone-assistant build (Sections 1–14) is complete pending the three
+owner verifications above. Natural next steps, only when the owner asks:
+local Whisper module, semantic memory retrieval, model-based router,
+a real trading-bot adapter, wake word (with explicit privacy consent).

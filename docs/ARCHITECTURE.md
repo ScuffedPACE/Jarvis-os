@@ -1,8 +1,25 @@
 # JARVIS OS — Architecture
 
-Local, single-owner, desktop-first browser prototype. One npm project with
-clear client / server / shared boundaries. No cloud services, no
-authentication, no real external integrations in this MVP.
+Local, single-owner, desktop-first assistant. One npm project with clear
+client / server / shared boundaries. Everyday intelligence is fully local
+(Ollama); every external integration is owner-authorized, least-privilege,
+and approval-gated.
+
+## In plain English
+
+Think of JARVIS as four layers:
+
+1. **The face** (browser): the sphere, the conversation, voice in/out, and
+   panels for Memory, Projects, Mail, Calendar, Tasks, Trading, Settings.
+   It only ever *shows* what the server says actually happened.
+2. **The brain-stem** (Fastify server): routes each request, gathers bounded
+   context (personality, preferences, memories, project profiles), calls the
+   chosen model provider, and streams honest events back.
+3. **The hands** (actions): anything consequential becomes a written
+   proposal — what, where, why, consequences — that only you can approve,
+   once, before it executes. There is no other way for JARVIS to act.
+4. **The memory** (SQLite in `.data`): conversations, memories with
+   provenance, the action audit trail, settings, registered projects.
 
 ## Components and boundaries
 
@@ -10,25 +27,33 @@ authentication, no real external integrations in this MVP.
 Browser (React + Vite, 127.0.0.1:5173 in dev)
   ├─ app state machine (typed reducer; visual state derives from real events)
   ├─ neural sphere (Canvas 2D, driven by app state + measured mic level)
-  ├─ voice pipeline (Web Speech API recognition + synthesis, push-to-talk)
-  └─ activity rail (renders NDJSON events from the server, in order)
-        │  /api proxy (dev) or same-origin (prod)
+  ├─ voice pipeline (push-to-talk recognition, synthesis w/ voice+rate,
+  │                  sensitive-content speech guard, Esc interruption)
+  ├─ activity rail (renders NDJSON events from the server, in order)
+  └─ panels: Memory · Projects · Mail · Calendar · Tasks · Trading · Settings
+        │  /api same-origin (prod) or proxy (dev); foreign Host/Origin rejected
         ▼
 Fastify server (127.0.0.1:8787)
-  ├─ api/            HTTP routes, shared-contract validation, safe errors
-  ├─ orchestration/  request pipeline: route → context → provider/tool → events
-  │    ├─ router     deterministic rule-based, behind an interface
-  │    └─ context    bounded, selective context construction
-  ├─ providers/
-  │    ├─ model/     ModelProvider interface: MockModelProvider,
-  │    │             AnthropicModelProvider, OllamaModelProvider
-  │    └─ tools/     ToolAdapter interface: MockMailTool (simulated only)
+  ├─ routes/         core API + Google routes; shared-contract validation
+  ├─ orchestration/  route → context → (approval gate) → provider → events
+  ├─ providers/model ModelProvider: Mock · Ollama (default) · Anthropic ·
+  │                  ClaudeCli (opt-in) · HybridDeep (ollama + CLI deep tier)
+  ├─ actions/        ActionRegistry: single-use approvals → executors
+  │                  (simulated send · Claude CLI send · Gmail · Calendar);
+  │                  trade_execute reserved with NO executor
+  ├─ google/         OAuth (PKCE, loopback, scope tiers) · Gmail · Calendar ·
+  │                  untrusted-content sanitizer
+  ├─ projects/       read-only scanner (ignore/secret rules) · git info ·
+  │                  deterministic profiles
+  ├─ trading/        TradingMonitorAdapter: file report adapter, honest
+  │                  assessment (no execution path)
   ├─ repositories/   prepared-statement access per table
-  ├─ persistence/    better-sqlite3 open, ordered transactional migrations, seed
-  └─ security/       error normalization; secrets stay server-side
+  ├─ persistence/    migrations (v4) · seed · online backup
+  └─ security/       path safety · error normalization · shared sensitive
+                     detector; tokens/keys never leave the server
         │
         ▼
-SQLite (JARVIS_DATA_DIR/jarvis.db, default ./.data — gitignored)
+SQLite (.data/jarvis.db) + .data/google-tokens.json (both gitignored)
 ```
 
 Shared contracts live in `src/shared` (Zod schemas + inferred types) and are
@@ -139,8 +164,31 @@ to replace an existing store (taking a pre-restore backup first), and
 validates record counts after restoring. Implementation:
 `src/server/persistence/backup.ts`; CLI wrappers in `scripts/`.
 
+## Action safety model (Section 8)
+
+`pending_actions` is the unified proposal/approval/audit record. Lifecycle:
+`pending → approved → completed | simulated_completed | failed`, or
+`cancelled` / `expired`. Decisions are single-use and expiring; execution is
+recorded exactly once at the database level; missing/failing executors are
+recorded honestly. Executors registered today: simulated mail send, Claude
+CLI context send, Gmail send/archive/delete, Calendar create/update/delete/
+respond. `trade_execute` is reserved with no executor by design.
+
+## Integration boundaries
+
+- **Google**: official REST + OAuth (PKCE, loopback redirect, CSRF-checked
+  state), read-only scope tier by default, action scopes as an explicit
+  upgrade. Tokens in `.data`, revocable from the UI. All fetched content is
+  sanitized, bounded, and wrapped as untrusted data.
+- **Claude CLI**: allowlisted local subprocess, prompt via stdin, disabled by
+  default; registered-project content requires per-request approval.
+- **Projects**: read-only scans inside validated roots; secrets/binaries/
+  build output never read; git via fixed-argument execFile.
+- **Trading**: schema-validated report file; adapter interface for future
+  transports; no execution path.
+
 ## Deferred features (later phases)
 
-Real mail/calendar connectors, semantic/vector memory retrieval, wake word,
-multi-user auth, encryption at rest, model-based router, business dashboards,
-mobile parity.
+Semantic/vector memory retrieval, local Whisper speech-to-text (optional
+module, owner-approved install), wake word, model-based router, multi-user
+auth, encryption at rest, business dashboards, mobile parity.
