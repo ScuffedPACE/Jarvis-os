@@ -14,6 +14,8 @@ import {
   updateSettingsRequestSchema,
 } from '../shared/contracts/api';
 import { detectSensitive } from './security/sensitive';
+import { validateProjectRoot } from './security/paths';
+import { buildProjectProfile } from './projects/profile';
 import { pendingActionStatusSchema } from '../shared/schemas/entities';
 import type { ServerConfig } from './config/env';
 import { openDatabase } from './persistence/db';
@@ -193,6 +195,57 @@ export function buildApp(config: ServerConfig): BuildAppResult {
     }
     const memory = repos.memories.archive(id);
     return { memory };
+  });
+
+  // ---- Project inspection (read-only, owner-registered directories) ----
+
+  app.get('/api/projects/registered', async () => {
+    return { projects: repos.registeredProjects.listActive() };
+  });
+
+  app.post('/api/projects/register', async (request, reply) => {
+    const body = (request.body ?? {}) as { path?: string; name?: string };
+    const validation = validateProjectRoot(body.path ?? '');
+    if (!validation.ok) {
+      return sendError(reply, 400, 'invalid_project_path', validation.message);
+    }
+    const existing = repos.registeredProjects.findByPath(validation.root);
+    if (existing && !existing.archivedAt) {
+      return sendError(reply, 409, 'already_registered', 'That directory is already registered.');
+    }
+    const profile = await buildProjectProfile(validation.root);
+    const name =
+      (body.name ?? '').trim() || path.basename(validation.root) || validation.root;
+    const project = existing
+      ? repos.registeredProjects.updateProfile(existing.id, profile)
+      : repos.registeredProjects.create({ name, rootPath: validation.root, profile });
+    return reply.status(existing ? 200 : 201).send({ project });
+  });
+
+  app.post('/api/projects/registered/:id/refresh', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const existing = repos.registeredProjects.findById(id);
+    if (!existing || existing.archivedAt) {
+      return sendError(reply, 404, 'not_found', 'Registered project not found');
+    }
+    const validation = validateProjectRoot(existing.rootPath);
+    if (!validation.ok) {
+      return sendError(
+        reply,
+        409,
+        'project_path_missing',
+        `The registered directory is no longer readable: ${validation.message}`,
+      );
+    }
+    const profile = await buildProjectProfile(validation.root);
+    return { project: repos.registeredProjects.updateProfile(id, profile) };
+  });
+
+  app.delete('/api/projects/registered/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const existing = repos.registeredProjects.findById(id);
+    if (!existing) return sendError(reply, 404, 'not_found', 'Registered project not found');
+    return { project: repos.registeredProjects.archive(id) };
   });
 
   app.put('/api/settings', async (request, reply) => {

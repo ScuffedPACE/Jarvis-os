@@ -5,6 +5,7 @@ import { createMemoriesRepository } from './memories';
 import { createPendingActionsRepository } from './pendingActions';
 import { createActivityEventsRepository } from './activityEvents';
 import { createSettingsRepository } from './settings';
+import { createRegisteredProjectsRepository } from './registeredProjects';
 
 export function createRepositories(db: Database.Database) {
   return {
@@ -14,6 +15,7 @@ export function createRepositories(db: Database.Database) {
     pendingActions: createPendingActionsRepository(db),
     activityEvents: createActivityEventsRepository(db),
     settings: createSettingsRepository(db),
+    registeredProjects: createRegisteredProjectsRepository(db),
   };
 }
 

@@ -7,7 +7,7 @@ import { DB_FILENAME, openDatabase } from './db';
 import { currentSchemaVersion } from './migrate';
 
 export const MANIFEST_FILENAME = 'manifest.json';
-export const SUPPORTED_SCHEMA_VERSIONS = [1, 2, 3];
+export const SUPPORTED_SCHEMA_VERSIONS = [1, 2, 3, 4];
 
 const COUNTED_TABLES = [
   'projects',

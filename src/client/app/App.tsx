@@ -18,6 +18,7 @@ import { CommandInput } from '../features/assistant/CommandInput';
 import { ActivityRail } from '../features/activity/ActivityRail';
 import { ApprovalCard } from '../features/permissions/ApprovalCard';
 import { MemoryPanel } from '../features/memory/MemoryPanel';
+import { ProjectsPanel } from '../features/projects/ProjectsPanel';
 import { useSpeechInput } from '../features/voice/useSpeechInput';
 import { useSpeechOutput } from '../features/voice/useSpeechOutput';
 
@@ -387,6 +388,8 @@ export default function App() {
       {view === 'memory' && (
         <MemoryPanel onClose={() => setView('home')} onCountChange={setMemoryCount} />
       )}
+
+      {view === 'projects' && <ProjectsPanel onClose={() => setView('home')} />}
     </div>
   );
 }

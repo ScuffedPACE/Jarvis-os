@@ -312,6 +312,58 @@ describe('memories and settings API', () => {
     expect(ctx.repos.memories.listActive()).toHaveLength(1);
   });
 
+  it('registers, lists, refreshes, and unregisters an inspectable project', async () => {
+    ctx = createTestApp();
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-regproj-'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"demo","scripts":{"test":"x"}}');
+    try {
+      const bad = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects/register',
+        payload: { path: 'C:\\Windows' },
+      });
+      expect(bad.statusCode).toBe(400);
+
+      const created = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects/register',
+        payload: { path: dir },
+      });
+      expect(created.statusCode).toBe(201);
+      const id = created.json().project.id as string;
+      expect(created.json().project.profile.projectType).toBe('Node.js');
+
+      const duplicate = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects/register',
+        payload: { path: dir },
+      });
+      expect(duplicate.statusCode).toBe(409);
+
+      const list = await ctx.app.inject({ method: 'GET', url: '/api/projects/registered' });
+      expect(list.json().projects).toHaveLength(1);
+
+      const refreshed = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/projects/registered/${id}/refresh`,
+      });
+      expect(refreshed.statusCode).toBe(200);
+
+      const removed = await ctx.app.inject({
+        method: 'DELETE',
+        url: `/api/projects/registered/${id}`,
+      });
+      expect(removed.json().project.archivedAt).not.toBeNull();
+      const after = await ctx.app.inject({ method: 'GET', url: '/api/projects/registered' });
+      expect(after.json().projects).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('persists settings updates', async () => {
     ctx = createTestApp();
     const res = await ctx.app.inject({

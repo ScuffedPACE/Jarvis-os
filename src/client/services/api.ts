@@ -133,6 +133,54 @@ export async function archiveMemory(id: string): Promise<Memory> {
   return body.memory;
 }
 
+export interface RegisteredProject {
+  id: string;
+  name: string;
+  rootPath: string;
+  lastInspectedAt: string | null;
+  archivedAt: string | null;
+  profile: {
+    projectType: string;
+    languages: string[];
+    fileCount: number;
+    description: string;
+    hasTests: boolean;
+    hasReadme: boolean;
+    git: { isRepo: boolean; branch: string | null; dirtyFiles: number | null };
+    health: { level: 'good' | 'attention' | 'unknown'; notes: string[] };
+  } | null;
+}
+
+export async function listRegisteredProjects(): Promise<RegisteredProject[]> {
+  const response = await fetch('/api/projects/registered');
+  if (!response.ok) await parseFailure(response);
+  const body = (await response.json()) as { projects: RegisteredProject[] };
+  return body.projects;
+}
+
+export async function registerProject(path: string, name?: string): Promise<RegisteredProject> {
+  const response = await fetch('/api/projects/register', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path, name }),
+  });
+  if (!response.ok) await parseFailure(response);
+  const body = (await response.json()) as { project: RegisteredProject };
+  return body.project;
+}
+
+export async function refreshRegisteredProject(id: string): Promise<RegisteredProject> {
+  const response = await fetch(`/api/projects/registered/${id}/refresh`, { method: 'POST' });
+  if (!response.ok) await parseFailure(response);
+  const body = (await response.json()) as { project: RegisteredProject };
+  return body.project;
+}
+
+export async function unregisterProject(id: string): Promise<void> {
+  const response = await fetch(`/api/projects/registered/${id}`, { method: 'DELETE' });
+  if (!response.ok) await parseFailure(response);
+}
+
 export async function updateSettings(partial: Partial<Settings>): Promise<Settings> {
   const response = await fetch('/api/settings', {
     method: 'PUT',

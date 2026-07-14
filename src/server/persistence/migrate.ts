@@ -8,7 +8,7 @@ export interface MigrationResult {
   schemaVersion: number;
 }
 
-const EXPECTED_TABLES = [
+const BASE_TABLES = [
   'schema_migrations',
   'projects',
   'conversations',
@@ -18,6 +18,11 @@ const EXPECTED_TABLES = [
   'activity_events',
   'settings',
 ];
+
+/** Tables that exist only once a specific later migration has been applied. */
+const TABLES_BY_MIGRATION: Record<string, string[]> = {
+  '004_registered_projects.sql': ['registered_projects'],
+};
 
 export function defaultMigrationsDir(): string {
   return path.resolve(process.cwd(), 'migrations');
@@ -68,7 +73,7 @@ export function runMigrations(
     applied.push(file);
   }
 
-  validateSchema(db);
+  validateSchema(db, new Set([...appliedSet, ...applied]));
 
   return {
     applied,
@@ -82,12 +87,16 @@ export function currentSchemaVersion(db: Database.Database): number {
   return row.n;
 }
 
-function validateSchema(db: Database.Database): void {
+function validateSchema(db: Database.Database, appliedMigrations: Set<string>): void {
   const rows = db
     .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
     .all() as Array<{ name: string }>;
   const names = new Set(rows.map((r) => r.name));
-  const missing = EXPECTED_TABLES.filter((t) => !names.has(t));
+  const expected = [...BASE_TABLES];
+  for (const [migration, tables] of Object.entries(TABLES_BY_MIGRATION)) {
+    if (appliedMigrations.has(migration)) expected.push(...tables);
+  }
+  const missing = expected.filter((t) => !names.has(t));
   if (missing.length > 0) {
     throw new Error(`Migration validation failed; missing tables: ${missing.join(', ')}`);
   }

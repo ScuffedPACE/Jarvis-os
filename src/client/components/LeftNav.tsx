@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import type { AppState } from '../app/stateMachine';
 
-export type NavView = 'home' | 'chat' | 'memory';
+export type NavView = 'home' | 'chat' | 'memory' | 'projects';
 
 interface NavEntry {
   key: string;
@@ -31,7 +31,7 @@ const ENTRIES: NavEntry[] = [
   { key: 'memory', label: 'Memory', icon: Brain, view: 'memory' },
   { key: 'calendar', label: 'Calendar', icon: Calendar, planned: true },
   { key: 'mail', label: 'Mail', icon: Mail, planned: true },
-  { key: 'projects', label: 'Projects', icon: FolderKanban, planned: true },
+  { key: 'projects', label: 'Projects', icon: FolderKanban, view: 'projects' },
   { key: 'tasks', label: 'Tasks', icon: CheckSquare, planned: true },
   { key: 'files', label: 'Files', icon: Files, planned: true },
   { key: 'research', label: 'Research', icon: Search, planned: true },
