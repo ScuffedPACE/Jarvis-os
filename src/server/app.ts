@@ -22,8 +22,9 @@ import { openDatabase } from './persistence/db';
 import { currentSchemaVersion, runMigrations } from './persistence/migrate';
 import { seedDatabase } from './persistence/seed';
 import { createRepositories, type Repositories } from './repositories';
-import { createModelProvider, type ModelProvider } from './providers/model';
+import { createProviderSetup, type ClaudeCliProvider, type ModelProvider } from './providers/model';
 import { createDefaultActionRegistry } from './actions/registry';
+import { createClaudeCliSendExecutor } from './actions/claudeCliSend';
 import { RuleBasedRouter } from './orchestration/router';
 import { runAssistantRequest } from './orchestration/assistant';
 import { sendError } from './security/errors';
@@ -34,14 +35,22 @@ export interface BuildAppResult {
   provider: ModelProvider;
 }
 
-export function buildApp(config: ServerConfig): BuildAppResult {
+export function buildApp(
+  config: ServerConfig,
+  overrides: { provider?: ModelProvider; claudeCli?: ClaudeCliProvider } = {},
+): BuildAppResult {
   const db = openDatabase(config.dataDir);
   runMigrations(db);
   const repos = createRepositories(db);
   seedDatabase(repos);
-  const provider = createModelProvider(config);
+  const setup = createProviderSetup(config);
+  const provider = overrides.provider ?? setup.provider;
   const router = new RuleBasedRouter();
   const actionRegistry = createDefaultActionRegistry();
+  const claudeCli = overrides.claudeCli ?? (overrides.provider ? null : setup.claudeCli);
+  if (claudeCli) {
+    actionRegistry.register(createClaudeCliSendExecutor(repos, claudeCli));
+  }
 
   const app = Fastify({
     logger: false,

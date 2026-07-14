@@ -364,6 +364,122 @@ describe('memories and settings API', () => {
     }
   });
 
+  it('gates registered-project content behind approval before it reaches the Claude CLI', async () => {
+    const { ClaudeCliProvider } = await import('../../src/server/providers/model');
+    const { loadConfig } = await import('../../src/server/config/env');
+    const cliCalls: string[] = [];
+    const fakeCli = new ClaudeCliProvider(
+      loadConfig({
+        dataDir: 'unused',
+        modelProvider: 'claude_cli',
+        claudeCliEnabled: true,
+        claudeCliCommand: 'claude',
+      }),
+      async ({ stdin }) => {
+        cliCalls.push(stdin);
+        return {
+          exitCode: 0,
+          stdout: JSON.stringify({ result: 'Deep analysis from Claude CLI.' }),
+          stderr: '',
+          timedOut: false,
+        };
+      },
+    );
+    ctx = createTestApp(
+      { modelProvider: 'claude_cli', claudeCliEnabled: true },
+      { provider: fakeCli, claudeCli: fakeCli },
+    );
+
+    // Register a project so its profile would be part of the context.
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cligate-'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"tradebot"}');
+    try {
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects/register',
+        payload: { path: dir, name: 'tradebot' },
+      });
+
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/assistant/stream',
+        payload: { input: 'Analyze the tradebot project in depth please' },
+      });
+      const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+      const permission = events.find((e) => e.eventType === 'permission.required');
+      expect(permission).toBeDefined();
+      if (permission?.eventType !== 'permission.required') throw new Error('no permission');
+      expect(permission.payload.actionType).toBe('claude_cli_context_send');
+      // Nothing was sent to the CLI before approval.
+      expect(cliCalls).toHaveLength(0);
+
+      const approve = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/actions/${permission.payload.actionId}/decision`,
+        payload: { decision: 'approve' },
+      });
+      expect(approve.json().action.status).toBe('completed');
+      expect(cliCalls).toHaveLength(1);
+      expect(cliCalls[0]).toContain('tradebot');
+
+      // The CLI reply landed in the conversation, honestly attributed.
+      const bootstrap = await ctx.app.inject({ method: 'GET', url: '/api/bootstrap' });
+      const messages = bootstrap.json().messages as Array<{ content: string; provider: string | null }>;
+      const reply = messages.find((m) => m.content.includes('Deep analysis from Claude CLI.'));
+      expect(reply?.provider).toContain('Claude CLI');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('a cancelled CLI-send approval sends nothing', async () => {
+    const { ClaudeCliProvider } = await import('../../src/server/providers/model');
+    const { loadConfig } = await import('../../src/server/config/env');
+    const cliCalls: string[] = [];
+    const fakeCli = new ClaudeCliProvider(
+      loadConfig({ dataDir: 'unused', claudeCliEnabled: true, claudeCliCommand: 'claude' }),
+      async ({ stdin }) => {
+        cliCalls.push(stdin);
+        return { exitCode: 0, stdout: '{"result":"x"}', stderr: '', timedOut: false };
+      },
+    );
+    ctx = createTestApp(
+      { modelProvider: 'claude_cli', claudeCliEnabled: true },
+      { provider: fakeCli, claudeCli: fakeCli },
+    );
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const path = await import('node:path');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-cligate2-'));
+    fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"secretproj"}');
+    try {
+      await ctx.app.inject({
+        method: 'POST',
+        url: '/api/projects/register',
+        payload: { path: dir, name: 'secretproj' },
+      });
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/assistant/stream',
+        payload: { input: 'Tell me about secretproj' },
+      });
+      const events = parseNdjson(res.body).map((e) => activityEventSchema.parse(e));
+      const permission = events.find((e) => e.eventType === 'permission.required');
+      if (permission?.eventType !== 'permission.required') throw new Error('no permission');
+      await ctx.app.inject({
+        method: 'POST',
+        url: `/api/actions/${permission.payload.actionId}/decision`,
+        payload: { decision: 'cancel' },
+      });
+      expect(cliCalls).toHaveLength(0);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('persists settings updates', async () => {
     ctx = createTestApp();
     const res = await ctx.app.inject({

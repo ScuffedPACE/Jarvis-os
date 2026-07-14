@@ -46,11 +46,15 @@ export function StatusStrip({
             ? 'Demo Provider (no real model)'
             : provider.mode === 'ollama'
               ? provider.configured
-                ? `Local Ollama (${provider.fastModel ?? 'model unset'})`
+                ? `Local Ollama (${provider.fastModel ?? 'model unset'})${provider.deepModel === 'claude-cli' ? ' + Claude CLI' : ''}`
                 : `Ollama: ${provider.configurationError ?? 'not configured'}`
-              : provider.configured
-                ? 'Anthropic configured'
-                : `Anthropic: ${provider.configurationError ?? 'not configured'}`
+              : provider.mode === 'claude_cli'
+                ? provider.configured
+                  ? 'Claude CLI (local)'
+                  : `Claude CLI: ${provider.configurationError ?? 'not configured'}`
+                : provider.configured
+                  ? 'Anthropic configured'
+                  : `Anthropic: ${provider.configurationError ?? 'not configured'}`
           : 'Provider unknown'}
       </span>
       <span className="item">

@@ -51,8 +51,14 @@ export class ModelProviderError extends Error {
 }
 
 export interface ModelProvider {
-  readonly id: 'mock' | 'anthropic' | 'ollama';
+  readonly id: 'mock' | 'anthropic' | 'ollama' | 'claude_cli';
   readonly label: string;
   status(): ProviderStatus;
   complete(request: ModelCompletionRequest): Promise<ModelCompletionResult>;
+  /**
+   * True when this tier is served by the local Claude CLI subprocess.
+   * Requests that would send registered-project content through the CLI are
+   * approval-gated by the orchestrator.
+   */
+  usesLocalCli?(tier: ModelTier): boolean;
 }

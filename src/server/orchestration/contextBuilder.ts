@@ -8,6 +8,8 @@ export interface BuiltContext {
   messages: Array<{ role: 'user' | 'assistant'; content: string }>;
   memoriesUsed: Memory[];
   project: Project | null;
+  /** Name of the registered project whose inspection profile was included. */
+  registeredProjectName: string | null;
 }
 
 /**
@@ -91,6 +93,7 @@ export function buildContext(
     messages: recent.length > 0 ? recent : [{ role: 'user' as const, content: input }],
     memoriesUsed: memories,
     project,
+    registeredProjectName: registered?.name ?? null,
   };
 }
 

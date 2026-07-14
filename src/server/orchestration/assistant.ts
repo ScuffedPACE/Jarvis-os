@@ -124,6 +124,59 @@ export async function runAssistantRequest(
       }),
     );
 
+    const tier: 'deep' | 'fast' = route.intent === 'deep_reasoning' ? 'deep' : 'fast';
+
+    // Local project content never leaves for the Claude CLI without an
+    // explicit approval showing exactly what would be sent.
+    const cliBacked = provider.usesLocalCli?.(tier) ?? false;
+    if (cliBacked && context.registeredProjectName) {
+      const action = repos.pendingActions.create({
+        requestId,
+        toolName: 'claude_cli',
+        actionType: 'claude_cli_context_send',
+        payload: {
+          project: context.registeredProjectName,
+          contextPreview: truncate(context.system, 800),
+          approxCharacters: context.system.length + input.length,
+          _system: context.system,
+          _messages: context.messages,
+          _tier: tier,
+          _conversationId: conversation.id,
+        },
+        summary: `Send this question plus the "${context.registeredProjectName}" project summary to your local Claude CLI`,
+        target: 'Claude CLI (your local Claude login)',
+        reason: 'The request needs deeper analysis and mentions a registered project.',
+        consequences:
+          'The shown context (project summary and conversation excerpt) is processed by Claude under your existing Claude account. Nothing is sent anywhere else.',
+        ttlMs: PENDING_ACTION_TTL_MS,
+      });
+      emit(
+        envelope({
+          eventType: 'permission.required',
+          label: 'Approval required before sending project context to Claude CLI',
+          payload: {
+            actionId: action.id,
+            actionType: action.actionType,
+            tool: 'claude_cli',
+            expiresAt: action.expiresAt,
+            action,
+          },
+        }),
+      );
+      const text =
+        `This request would send the "${context.registeredProjectName}" project summary to your local Claude CLI. ` +
+        `Review and approve the request card to continue, or cancel and I'll keep it local.`;
+      const message = repos.conversations.addMessage({
+        conversationId: conversation.id,
+        role: 'assistant',
+        content: text,
+        provider: 'system',
+        model: null,
+      });
+      emitCompleted(emit, envelope, message);
+      return;
+    }
+
     const status = provider.status();
     emit(
       envelope({
@@ -150,8 +203,8 @@ export async function runAssistantRequest(
     const result = await provider.complete({
       system: context.system,
       messages: context.messages,
-      tier: route.intent === 'deep_reasoning' ? 'deep' : 'fast',
-      maxTokens: route.intent === 'deep_reasoning' ? 2048 : 1024,
+      tier,
+      maxTokens: tier === 'deep' ? 2048 : 1024,
       signal: run.signal,
       demoContext: {
         intent: route.intent,

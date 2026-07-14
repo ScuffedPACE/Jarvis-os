@@ -54,7 +54,7 @@ test.describe('JARVIS OS demo flows (1440x900)', () => {
     const dialog = page.getByRole('dialog', { name: 'Approval required' });
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Cancel' }).click();
-    await expect(page.getByText(/Cancelled — the draft was discarded/)).toBeVisible();
+    await expect(page.getByText(/Cancelled — nothing was sent or changed/)).toBeVisible();
     expect(guard.errors).toEqual([]);
   });
 

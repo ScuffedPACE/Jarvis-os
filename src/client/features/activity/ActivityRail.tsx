@@ -90,9 +90,13 @@ export function ActivityRail({
                   ? provider.configured
                     ? `Local Ollama (${provider.fastModel ?? 'model unset'})`
                     : 'Ollama not configured'
-                  : provider.configured
-                    ? `Claude (${provider.fastModel ?? 'configured'})`
-                    : 'Not configured'
+                  : provider.mode === 'claude_cli'
+                    ? provider.configured
+                      ? 'Claude CLI (local)'
+                      : 'Claude CLI not enabled'
+                    : provider.configured
+                      ? `Claude (${provider.fastModel ?? 'configured'})`
+                      : 'Not configured'
               : 'Unknown'
           }
         />

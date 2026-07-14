@@ -259,10 +259,16 @@ export default function App() {
       setNotice(
         updated.status === 'simulated_completed'
           ? 'Recorded: simulated send approved. Nothing was actually sent.'
-          : 'Cancelled — the draft was discarded and nothing was sent.',
+          : updated.status === 'completed'
+            ? 'Approved and completed.'
+            : updated.status === 'failed'
+              ? `The approved action failed: ${updated.executionError ?? 'unknown error'}`
+              : 'Cancelled — nothing was sent or changed.',
       );
+      // Executors may have appended messages (e.g. a Claude CLI reply).
+      loadBootstrap();
     },
-    [pendingAction],
+    [pendingAction, loadBootstrap],
   );
 
   const changeExplanationDepth = useCallback((depth: ExplanationDepth): void => {

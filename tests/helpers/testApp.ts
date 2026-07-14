@@ -15,16 +15,20 @@ export interface TestApp extends BuildAppResult {
  * Builds the API against an isolated temporary data directory with the mock
  * provider. Automated tests never call a paid external model.
  */
-export function createTestApp(overrides: Partial<ServerConfig> = {}): TestApp {
+export function createTestApp(
+  overrides: Partial<ServerConfig> = {},
+  appOverrides: Parameters<typeof buildApp>[1] = {},
+): TestApp {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-api-test-'));
   const config = loadConfig({
     dataDir: dir,
     modelProvider: 'mock',
     anthropicApiKey: null,
+    claudeCliEnabled: false,
     isProduction: false,
     ...overrides,
   });
-  const built = buildApp(config);
+  const built = buildApp(config, appOverrides);
   return {
     ...built,
     dir,

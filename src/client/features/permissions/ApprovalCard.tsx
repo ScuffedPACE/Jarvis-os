@@ -83,11 +83,16 @@ export function ApprovalCard({ action, onDecide }: ApprovalCardProps) {
           </div>
         ) : (
           <div className="draft">
-            {Object.entries(action.payload).map(([key, value]) => (
-              <div key={key}>
-                <strong>{key}:</strong> {typeof value === 'string' ? value : JSON.stringify(value)}
-              </div>
-            ))}
+            {Object.entries(action.payload)
+              // Keys prefixed with "_" carry execution data already
+              // summarized in the visible fields above.
+              .filter(([key]) => !key.startsWith('_'))
+              .map(([key, value]) => (
+                <div key={key} style={{ whiteSpace: 'pre-wrap' }}>
+                  <strong>{key}:</strong>{' '}
+                  {typeof value === 'string' ? value : JSON.stringify(value)}
+                </div>
+              ))}
           </div>
         )}
         {error && <p style={{ color: 'var(--danger)' }}>{error}</p>}
