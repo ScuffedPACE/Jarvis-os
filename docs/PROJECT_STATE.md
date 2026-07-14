@@ -77,11 +77,18 @@ Verified by automated tests and command runs:
 - Backup/restore verified with manifests, checksums, force-gating, and
   pre-restore backups, using isolated test data.
 
+Owner-verified by voice on real hardware (2026-07-14, Chrome on Windows):
+microphone capture, accurate live transcription, push-to-talk release
+auto-submitting exactly once, audible TTS of a real Local Ollama response,
+and Esc interrupting speech back to READY. During this verification two
+client fixes were made and confirmed: (1) releasing the mic now submits the
+final transcript automatically (it previously only seeded the input box),
+with a synchronous in-flight guard that also fixes duplicate submissions
+from rapid double-clicks; (2) speech output is hardened against Chrome's
+silent-failure modes (resume-before-speak, no unnecessary cancel, and a
+watchdog that reports honestly when synthesis never starts).
+
 Pending owner verification (environment cannot exercise these):
-- Real microphone capture, live transcription accuracy, audible TTS, and
-  spoken interruption in a headed Chrome session with real audio hardware.
-  Automated coverage mocks the browser speech APIs; the honest-failure paths
-  are tested. Follow docs/DEMO.md step 2 to verify by voice.
 - Real Anthropic model responses (`MODEL_PROVIDER=anthropic` +
   `ANTHROPIC_API_KEY` + `FAST_MODEL_NAME`). Mock mode is fully verified;
   Anthropic misconfiguration paths are tested (honest errors, no fallback).

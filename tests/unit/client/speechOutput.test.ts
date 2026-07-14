@@ -35,6 +35,10 @@ beforeEach(() => {
   Object.defineProperty(window, 'speechSynthesis', {
     configurable: true,
     value: {
+      speaking: false,
+      pending: false,
+      paused: false,
+      resume: () => undefined,
       speak: (utterance: UtteranceLike) => spoken.push(utterance),
       cancel: () => {
         cancelCalls += 1;
@@ -107,5 +111,42 @@ describe('useSpeechOutput', () => {
     act(() => utterance.onend?.());
     act(() => utterance.onerror?.({ error: 'canceled' }));
     expect(cb.onEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports honestly when synthesis never starts instead of staying silent', () => {
+    vi.useFakeTimers();
+    try {
+      const cb = makeCallbacks();
+      const { result } = renderHook(() => useSpeechOutput(cb));
+      act(() => result.current.speak('never starts', null));
+      act(() => {
+        vi.advanceTimersByTime(3100);
+      });
+      expect(cb.onStart).not.toHaveBeenCalled();
+      expect(cb.onError).toHaveBeenCalledWith(expect.stringContaining('text response'));
+      // Late events from the dead utterance must not double-report.
+      act(() => spoken[0]!.onstart?.());
+      act(() => spoken[0]!.onend?.());
+      expect(cb.onStart).not.toHaveBeenCalled();
+      expect(cb.onEnd).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not fire the watchdog once speech has started', () => {
+    vi.useFakeTimers();
+    try {
+      const cb = makeCallbacks();
+      const { result } = renderHook(() => useSpeechOutput(cb));
+      act(() => result.current.speak('starts fine', null));
+      act(() => spoken[0]!.onstart?.());
+      act(() => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(cb.onError).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

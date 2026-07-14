@@ -54,6 +54,10 @@ export default function App() {
   const [seededText, setSeededText] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // Synchronous in-flight guard: rapid double submissions (e.g. two quick
+  // clicks on a quick-command chip) land before React re-renders, so the
+  // state-machine check alone cannot prevent duplicate requests.
+  const requestActiveRef = useRef(false);
 
   const speechOutput = useSpeechOutput({
     onStart: () => dispatch({ type: 'SPEECH_STARTED' }),
@@ -63,20 +67,6 @@ export default function App() {
       dispatch({ type: 'SPEECH_ENDED' });
       setNotice(message);
     },
-  });
-
-  const speechInput = useSpeechInput({
-    onLevel: (level) => dispatch({ type: 'AUDIO_LEVEL_CHANGED', level }),
-    onPartial: (text) => dispatch({ type: 'PARTIAL_TRANSCRIPT', text }),
-    onFinal: (text) => {
-      dispatch({ type: 'FINAL_TRANSCRIPT', text });
-      setSeededText(text);
-    },
-    onEmpty: () => {
-      dispatch({ type: 'STOP_LISTENING' });
-      setNotice('I did not catch anything — try again or type instead.');
-    },
-    onError: (message) => dispatch({ type: 'FAILURE', message }),
   });
 
   const loadBootstrap = useCallback(() => {
@@ -157,8 +147,13 @@ export default function App() {
   );
 
   const submit = useCallback(
-    (text: string): void => {
-      if (machine.state !== 'idle' && machine.state !== 'transcribing') return;
+    (text: string, options: { fromVoice?: boolean } = {}): void => {
+      if (requestActiveRef.current) return;
+      // A final voice transcript arrives while the machine is still in
+      // `listening` (the FINAL_TRANSCRIPT dispatch has not rendered yet), so
+      // the closure state check applies only to typed submissions.
+      if (!options.fromVoice && machine.state !== 'idle' && machine.state !== 'transcribing') return;
+      requestActiveRef.current = true;
       dispatch({ type: 'SUBMIT_REQUEST' });
       setNotice(null);
       // Optimistic local echo; the server persists the authoritative copy.
@@ -208,10 +203,34 @@ export default function App() {
                 ? error.message
                 : 'The request failed. The server may be offline.',
           });
+        })
+        .finally(() => {
+          requestActiveRef.current = false;
         });
     },
     [machine.state, conversationId, autoSpeak, speechOutput, bootstrap, handleStreamEvent],
   );
+
+  const speechInput = useSpeechInput({
+    onLevel: (level) => dispatch({ type: 'AUDIO_LEVEL_CHANGED', level }),
+    onPartial: (text) => dispatch({ type: 'PARTIAL_TRANSCRIPT', text }),
+    onFinal: (text) => {
+      dispatch({ type: 'FINAL_TRANSCRIPT', text });
+      // Push-to-talk release submits the finished transcript automatically,
+      // exactly once. If a request is somehow still running, keep the
+      // transcript editable in the input instead of dropping it.
+      if (requestActiveRef.current) {
+        setSeededText(text);
+        return;
+      }
+      submit(text, { fromVoice: true });
+    },
+    onEmpty: () => {
+      dispatch({ type: 'STOP_LISTENING' });
+      setNotice('I did not catch anything — try again or type instead.');
+    },
+    onError: (message) => dispatch({ type: 'FAILURE', message }),
+  });
 
   const interrupt = useCallback((): void => {
     abortRef.current?.abort();
