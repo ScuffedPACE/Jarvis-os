@@ -86,9 +86,13 @@ export function ActivityRail({
             provider
               ? provider.mode === 'mock'
                 ? 'Demo Provider'
-                : provider.configured
-                  ? `Claude (${provider.fastModel ?? 'configured'})`
-                  : 'Not configured'
+                : provider.mode === 'ollama'
+                  ? provider.configured
+                    ? `Local Ollama (${provider.fastModel ?? 'model unset'})`
+                    : 'Ollama not configured'
+                  : provider.configured
+                    ? `Claude (${provider.fastModel ?? 'configured'})`
+                    : 'Not configured'
               : 'Unknown'
           }
         />

@@ -5,7 +5,7 @@
 - Application version: 0.1.0
 - Schema version: 1
 - Branch: main
-- Working tree expectation: clean after the Checkpoint 6 commit.
+- Working tree expectation: clean after the Checkpoint 7 commit.
 
 ## Checkpoints
 
@@ -17,16 +17,42 @@
 | 4 | Voice pipeline verification (recognition/TTS lifecycle, interruption) + component truthfulness tests | done | 22543db |
 | 5 | E2E verification: approval flow, memory persistence across reload, error recovery, responsive layouts | done | 6d96033 |
 | 6 | Backup/restore, full test gate, demo guide, final documentation | done | b358ae5 |
+| 7 | Local Ollama model provider (`MODEL_PROVIDER=ollama`), request-cancellation fix, docs | done | this commit |
 
-## Final verification gate (all run at Checkpoint 6)
+## Final verification gate (all re-run at Checkpoint 7)
 
 | Command | Result |
 |---|---|
 | `npm run lint` | clean, 0 problems |
 | `npm run typecheck` | clean (tsc strict, noEmit) |
-| `npm test` | 10 files, **74 passed**, 0 failed, 0 skipped |
+| `npm test` | 11 files, **91 passed**, 0 failed, 0 skipped |
 | `npm run build` | client (vite) + server bundle (esbuild) succeeded |
 | `npm run test:e2e` | **10 passed**, 0 failed — chromium 1440×900 (7 tests), 1024×768 (1), 390×844 smoke (1×2 projects); browser console asserted error-free |
+
+## Checkpoint 7 — Local Ollama provider
+
+- `OllamaModelProvider` behind the existing `ModelProvider` interface:
+  browser → Fastify → Ollama `/api/chat` (loopback only, NDJSON stream
+  assembled server-side, `think: false`, `num_ctx` 4096, no CLI subprocess,
+  no cloud, no keys). Explicit selection via `MODEL_PROVIDER=ollama`; mock
+  and anthropic remain; failures are honest normalized errors — never a
+  silent fallback to Demo.
+- Fixed a latent request-cancellation bug in `/api/assistant/stream`:
+  `request.raw.on('close')` fires on normal request completion in modern
+  Node, aborting every signal-respecting provider instantly. Abort is now
+  driven by socket close (real client disconnect). The mock provider ignores
+  the signal, which is why this never surfaced before — it would also have
+  broken real Anthropic use.
+- Real-hardware verification (owner machine, 2026-07-14): Windows,
+  Ryzen 7 3700X, Radeon RX 5700 8 GB, Ollama with `qwen3:8b-q4_K_M` 100% on
+  GPU. Direct API smoke test: cold ≈ 18 s (model load), warm ≈ 0.5 s.
+  Headless-Chromium check against the production build at 1440×900:
+  status strip and System Status show "Local Ollama (qwen3:8b-q4_K_M)", a
+  typed prompt produced a real local response attributed
+  "Local Ollama · qwen3:8b-q4_K_M" (no Demo/Simulated label), warm
+  end-to-end ≈ 1.9 s, browser console error-free.
+- Local answer quality is below Claude; the Anthropic provider remains the
+  optional higher-quality path.
 
 Backup/restore additionally verified via the real CLI (`npm run backup` /
 `npm run restore`) against isolated test directories.
@@ -71,6 +97,9 @@ Pending owner verification (environment cannot exercise these):
 
 ## Continuation point
 
-No further MVP implementation remains. Next phase (only when the owner asks):
-Phase 2 — read-only real integrations, improved memory retrieval, or a
-model-based router behind the existing `Router` interface.
+MVP plus the Checkpoint 7 local Ollama provider are complete. Next phase
+(only when the owner asks): Phase 2 — read-only real integrations, improved
+memory retrieval, or a model-based router behind the existing `Router`
+interface. Remaining owner verification: voice-by-ear per docs/DEMO.md step 2,
+and optional real Anthropic mode (now also exercising the fixed cancellation
+path).

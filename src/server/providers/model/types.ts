@@ -51,7 +51,7 @@ export class ModelProviderError extends Error {
 }
 
 export interface ModelProvider {
-  readonly id: 'mock' | 'anthropic';
+  readonly id: 'mock' | 'anthropic' | 'ollama';
   readonly label: string;
   status(): ProviderStatus;
   complete(request: ModelCompletionRequest): Promise<ModelCompletionResult>;

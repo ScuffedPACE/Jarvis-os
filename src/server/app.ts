@@ -90,7 +90,13 @@ export function buildApp(config: ServerConfig): BuildAppResult {
 
     const stream = new PassThrough();
     const abort = new AbortController();
-    request.raw.on('close', () => abort.abort());
+    // Cancel on real client disconnect only. IncomingMessage 'close' fires on
+    // normal request completion in modern Node, which would abort every
+    // request before the provider runs — the socket closes only when the
+    // client actually goes away (tab closed, fetch aborted, Esc interrupt).
+    const socket = request.raw.socket;
+    const onSocketClose = () => abort.abort();
+    socket.once('close', onSocketClose);
 
     void reply
       .header('content-type', 'application/x-ndjson')
@@ -110,6 +116,7 @@ export function buildApp(config: ServerConfig): BuildAppResult {
         },
       );
     } finally {
+      socket.off('close', onSocketClose);
       stream.end();
     }
     return reply;

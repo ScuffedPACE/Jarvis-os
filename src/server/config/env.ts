@@ -5,11 +5,15 @@ export interface ServerConfig {
   host: string;
   port: number;
   dataDir: string;
-  modelProvider: 'mock' | 'anthropic';
+  modelProvider: 'mock' | 'anthropic' | 'ollama';
   anthropicApiKey: string | null;
   fastModelName: string | null;
   deepModelName: string | null;
   modelTimeoutMs: number;
+  ollamaBaseUrl: string;
+  ollamaModel: string | null;
+  ollamaNumCtx: number;
+  ollamaThink: boolean;
   isProduction: boolean;
 }
 
@@ -33,9 +37,11 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
   const dataDir = path.isAbsolute(rawDataDir) ? rawDataDir : path.resolve(projectRoot, rawDataDir);
 
   const providerRaw = (process.env.MODEL_PROVIDER ?? 'mock').toLowerCase();
-  const modelProvider = providerRaw === 'anthropic' ? 'anthropic' : 'mock';
+  const modelProvider =
+    providerRaw === 'anthropic' ? 'anthropic' : providerRaw === 'ollama' ? 'ollama' : 'mock';
 
   const timeout = Number(process.env.MODEL_TIMEOUT_MS ?? 45000);
+  const numCtx = Number(process.env.OLLAMA_NUM_CTX ?? 4096);
 
   return {
     host: process.env.HOST ?? '127.0.0.1',
@@ -46,6 +52,10 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     fastModelName: process.env.FAST_MODEL_NAME?.trim() || null,
     deepModelName: process.env.DEEP_MODEL_NAME?.trim() || null,
     modelTimeoutMs: Number.isFinite(timeout) && timeout > 0 ? timeout : 45000,
+    ollamaBaseUrl: process.env.OLLAMA_BASE_URL?.trim() || 'http://127.0.0.1:11434',
+    ollamaModel: process.env.OLLAMA_MODEL?.trim() || null,
+    ollamaNumCtx: Number.isFinite(numCtx) && numCtx > 0 ? Math.floor(numCtx) : 4096,
+    ollamaThink: (process.env.OLLAMA_THINK ?? 'false').trim().toLowerCase() === 'true',
     isProduction: process.env.NODE_ENV === 'production',
     ...overrides,
   };

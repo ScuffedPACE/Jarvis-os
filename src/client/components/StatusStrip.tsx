@@ -40,9 +40,13 @@ export function StatusStrip({
         {provider
           ? provider.mode === 'mock'
             ? 'Demo Provider (no real model)'
-            : provider.configured
-              ? 'Anthropic configured'
-              : `Anthropic: ${provider.configurationError ?? 'not configured'}`
+            : provider.mode === 'ollama'
+              ? provider.configured
+                ? `Local Ollama (${provider.fastModel ?? 'model unset'})`
+                : `Ollama: ${provider.configurationError ?? 'not configured'}`
+              : provider.configured
+                ? 'Anthropic configured'
+                : `Anthropic: ${provider.configurationError ?? 'not configured'}`
           : 'Provider unknown'}
       </span>
       <span className="item">

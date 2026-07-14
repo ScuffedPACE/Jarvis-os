@@ -31,7 +31,7 @@ export const healthResponseSchema = z.object({
  * Never contains the API key or any secret.
  */
 export const providerStatusSchema = z.object({
-  mode: z.enum(['mock', 'anthropic']),
+  mode: z.enum(['mock', 'anthropic', 'ollama']),
   label: z.string(),
   configured: z.boolean(),
   configurationError: z.string().nullable(),

@@ -20,7 +20,8 @@ Fastify server (127.0.0.1:8787)
   │    ├─ router     deterministic rule-based, behind an interface
   │    └─ context    bounded, selective context construction
   ├─ providers/
-  │    ├─ model/     ModelProvider interface: MockModelProvider, AnthropicModelProvider
+  │    ├─ model/     ModelProvider interface: MockModelProvider,
+  │    │             AnthropicModelProvider, OllamaModelProvider
   │    └─ tools/     ToolAdapter interface: MockMailTool (simulated only)
   ├─ repositories/   prepared-statement access per table
   ├─ persistence/    better-sqlite3 open, ordered transactional migrations, seed
@@ -72,6 +73,18 @@ model-based router can replace it later.
 - `AnthropicModelProvider` — requires ANTHROPIC_API_KEY + configured model
   names; reports an honest configuration error when missing; never silently
   falls back to mock.
+- `OllamaModelProvider` — real local model through the Ollama HTTP API
+  (`POST /api/chat`, newline-delimited JSON stream assembled server-side; no
+  CLI subprocess). Loopback addresses only (`127.0.0.1`/`localhost`); the
+  browser never reaches Ollama directly, so prompts stay on this machine.
+  Sends `think: false` and strips `<think>` blocks defensively so hidden
+  reasoning is never displayed or spoken; pins `num_ctx` (default 4096).
+  One local model serves both fast and deep tiers. Connection failure,
+  missing model, timeout, cancellation, malformed responses, and server
+  errors are normalized to safe messages — never a silent fallback to the
+  Demo provider. Tools/approvals continue through the existing orchestrator
+  unchanged (the MVP mail flow is routed before the model provider is
+  invoked).
 
 `ToolAdapter`: named tools with `simulated: true` labeling. `MockMailTool`
 drafts an email deterministically and never sends anything.
