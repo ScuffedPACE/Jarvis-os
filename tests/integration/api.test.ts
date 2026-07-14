@@ -480,6 +480,30 @@ describe('memories and settings API', () => {
     }
   });
 
+  it('trading status is honestly disconnected by default and trade execution is impossible', async () => {
+    ctx = createTestApp();
+    const status = await ctx.app.inject({ method: 'GET', url: '/api/trading/status' });
+    expect(status.json().connected).toBe(false);
+    expect(status.json().setupMessage).toContain('TRADING_REPORT_PATH');
+
+    // Even an approved trade_execute action fails: no executor exists.
+    const action = ctx.repos.pendingActions.create({
+      requestId: crypto.randomUUID(),
+      toolName: 'trading',
+      actionType: 'trade_execute',
+      payload: { symbol: 'BTC-USD', side: 'buy', quantity: 1 },
+      summary: 'Buy 1 BTC',
+      ttlMs: 60_000,
+    });
+    const approve = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${action.id}/decision`,
+      payload: { decision: 'approve' },
+    });
+    expect(approve.json().action.status).toBe('failed');
+    expect(approve.json().action.executionError).toContain('No executor');
+  });
+
   it('persists settings updates', async () => {
     ctx = createTestApp();
     const res = await ctx.app.inject({

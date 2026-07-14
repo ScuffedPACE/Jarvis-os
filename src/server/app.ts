@@ -25,6 +25,7 @@ import { createRepositories, type Repositories } from './repositories';
 import { createProviderSetup, type ClaudeCliProvider, type ModelProvider } from './providers/model';
 import { createDefaultActionRegistry } from './actions/registry';
 import { createClaudeCliSendExecutor } from './actions/claudeCliSend';
+import { createFileTradingAdapter } from './trading/fileAdapter';
 import { RuleBasedRouter } from './orchestration/router';
 import { runAssistantRequest } from './orchestration/assistant';
 import { sendError } from './security/errors';
@@ -313,6 +314,12 @@ export function buildApp(
       });
       return { action: failed ?? outcome.action };
     }
+  });
+
+  // Trading-bot monitoring (read-only; no execution path exists).
+  const tradingAdapter = createFileTradingAdapter(config.tradingReportPath);
+  app.get('/api/trading/status', async () => {
+    return await tradingAdapter.fetchStatus();
   });
 
   // Unified action audit trail (pending, executed, failed, cancelled, expired).

@@ -20,6 +20,8 @@ export interface ServerConfig {
   claudeCliEnabled: boolean;
   claudeCliCommand: string;
   claudeCliTimeoutMs: number;
+  /** Absolute path to a bot-written JSON trading report; null = not connected. */
+  tradingReportPath: string | null;
   isProduction: boolean;
 }
 
@@ -73,6 +75,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     claudeCliEnabled: (process.env.CLAUDE_CLI_ENABLED ?? 'false').trim().toLowerCase() === 'true',
     claudeCliCommand: process.env.CLAUDE_CLI_COMMAND?.trim() || 'claude',
     claudeCliTimeoutMs: Number.isFinite(cliTimeout) && cliTimeout > 0 ? cliTimeout : 120000,
+    tradingReportPath: process.env.TRADING_REPORT_PATH?.trim() || null,
     isProduction: process.env.NODE_ENV === 'production',
     ...overrides,
   };
