@@ -11,9 +11,9 @@ afterEach(() => {
 });
 
 describe('migrations', () => {
-  it('creates schema version 1 on a fresh database', () => {
+  it('creates the current schema version on a fresh database', () => {
     ctx = createTestDb();
-    expect(currentSchemaVersion(ctx.db)).toBe(1);
+    expect(currentSchemaVersion(ctx.db)).toBe(2);
     const tables = ctx.db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
       .all() as Array<{ name: string }>;

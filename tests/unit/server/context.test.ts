@@ -80,6 +80,8 @@ describe('context construction boundaries', () => {
       value: `note about prototype topic ${i}`,
       tags: [],
       source: 'user_explicit' as const,
+      sourceDetail: null,
+      sensitive: false,
       projectId: null,
       createdAt: '',
       updatedAt: '',

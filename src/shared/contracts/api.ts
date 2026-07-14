@@ -67,7 +67,19 @@ export const createMemoryRequestSchema = z.object({
   memoryKey: z.string().trim().min(1).max(200).optional(),
   tags: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
   projectId: z.string().uuid().nullable().optional(),
+  /** Required true to save content the sensitive-data detector flags. */
+  confirmSensitive: z.boolean().optional(),
+  /** Required true to save a value that duplicates an active memory. */
+  allowDuplicate: z.boolean().optional(),
 });
+
+export const updateMemoryRequestSchema = z
+  .object({
+    value: z.string().trim().min(1).max(2000).optional(),
+    kind: memoryKindSchema.optional(),
+    tags: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
+  })
+  .refine((patch) => Object.keys(patch).length > 0, { message: 'Empty update' });
 
 export const listMemoriesResponseSchema = z.object({
   memories: z.array(memorySchema),

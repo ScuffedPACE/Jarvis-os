@@ -35,8 +35,24 @@ export const conversationSchema = z.object({
   archivedAt: isoTimestamp.nullable(),
 });
 
-export const memoryKindSchema = z.enum(['preference', 'fact', 'decision', 'note']);
-export const memorySourceSchema = z.enum(['user_explicit', 'seed']);
+export const memoryKindSchema = z.enum([
+  'preference',
+  'personal_fact',
+  'project_fact',
+  'fact',
+  'decision',
+  'task',
+  'lesson',
+  'working_context',
+  'note',
+]);
+export const memorySourceSchema = z.enum([
+  'user_explicit',
+  'owner_confirmed',
+  'model_inferred',
+  'integration',
+  'seed',
+]);
 
 export const memorySchema = z.object({
   id: z.string().uuid(),
@@ -45,6 +61,10 @@ export const memorySchema = z.object({
   value: z.string(),
   tags: z.array(z.string()),
   source: memorySourceSchema,
+  /** Human-readable origin, e.g. "conversation" or "memory panel". */
+  sourceDetail: z.string().nullable(),
+  /** Owner-confirmed sensitive content — never saved without confirmation. */
+  sensitive: z.boolean(),
   projectId: z.string().uuid().nullable(),
   createdAt: isoTimestamp,
   updatedAt: isoTimestamp,

@@ -16,7 +16,7 @@ describe('health and bootstrap', () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
     const parsed = healthResponseSchema.parse(res.json());
-    expect(parsed.schemaVersion).toBe(1);
+    expect(parsed.schemaVersion).toBe(2);
   });
 
   it('bootstrap matches the contract, reports honest provider status, and leaks no secrets', async () => {
@@ -226,6 +226,90 @@ describe('memories and settings API', () => {
 
     const after = await ctx.app.inject({ method: 'GET', url: '/api/memories' });
     expect(after.json().memories).toHaveLength(0);
+  });
+
+  it('searches memories, rejects duplicates, and edits via PATCH', async () => {
+    ctx = createTestApp();
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'note', value: 'The trading bot demo is on Friday' },
+    });
+    const duplicate = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'note', value: 'the trading bot demo is on friday!' },
+    });
+    expect(duplicate.statusCode).toBe(409);
+    expect(duplicate.json().error.code).toBe('duplicate_memory');
+
+    const forced = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'note', value: 'the trading bot demo is on friday!', allowDuplicate: true },
+    });
+    expect(forced.statusCode).toBe(201);
+
+    const search = await ctx.app.inject({ method: 'GET', url: '/api/memories?q=trading' });
+    expect(search.json().memories.length).toBe(2);
+    const none = await ctx.app.inject({ method: 'GET', url: '/api/memories?q=zzz-nomatch' });
+    expect(none.json().memories).toHaveLength(0);
+
+    const id = forced.json().memory.id as string;
+    const patched = await ctx.app.inject({
+      method: 'PATCH',
+      url: `/api/memories/${id}`,
+      payload: { value: 'Demo moved to Saturday', kind: 'task' },
+    });
+    expect(patched.statusCode).toBe(200);
+    expect(patched.json().memory.value).toBe('Demo moved to Saturday');
+    expect(patched.json().memory.kind).toBe('task');
+  });
+
+  it('never stores sensitive content without explicit confirmation', async () => {
+    ctx = createTestApp();
+    const blocked = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'note', value: 'my email password is hunter2' },
+    });
+    expect(blocked.statusCode).toBe(409);
+    expect(blocked.json().error.code).toBe('sensitive_confirmation_required');
+    expect((await ctx.app.inject({ method: 'GET', url: '/api/memories' })).json().memories).toHaveLength(0);
+
+    const confirmed = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/memories',
+      payload: { kind: 'note', value: 'my email password is hunter2', confirmSensitive: true },
+    });
+    expect(confirmed.statusCode).toBe(201);
+    expect(confirmed.json().memory.sensitive).toBe(true);
+  });
+
+  it('conversation memory writes block sensitive content and duplicates honestly', async () => {
+    ctx = createTestApp();
+    const sensitive = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Remember that my banking password is hunter2' },
+    });
+    const sensitiveEvents = parseNdjson(sensitive.body).map((e) => activityEventSchema.parse(e));
+    expect(sensitiveEvents.map((e) => e.eventType)).not.toContain('memory.saved');
+    expect(ctx.repos.memories.listActive()).toHaveLength(0);
+
+    await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Remember that the demo starts at nine' },
+    });
+    const repeat = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/assistant/stream',
+      payload: { input: 'Remember that the demo starts at nine' },
+    });
+    const repeatEvents = parseNdjson(repeat.body).map((e) => activityEventSchema.parse(e));
+    expect(repeatEvents.map((e) => e.eventType)).not.toContain('memory.saved');
+    expect(ctx.repos.memories.listActive()).toHaveLength(1);
   });
 
   it('persists settings updates', async () => {

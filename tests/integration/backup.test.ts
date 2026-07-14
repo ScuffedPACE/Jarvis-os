@@ -49,7 +49,7 @@ describe('backup', () => {
     const out = tempDir();
     const manifest = await createBackup(ctx.dir, out);
     expect(fs.existsSync(path.join(out, DB_FILENAME))).toBe(true);
-    expect(manifest.schemaVersion).toBe(1);
+    expect(manifest.schemaVersion).toBe(2);
     expect(manifest.tableCounts.projects).toBe(1);
     expect(manifest.tableCounts.messages).toBe(1);
     expect(manifest.tableCounts.memories).toBe(1);

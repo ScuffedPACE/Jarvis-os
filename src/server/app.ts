@@ -9,9 +9,11 @@ import {
   assistantRequestSchema,
   bootstrapResponseSchema,
   createMemoryRequestSchema,
+  updateMemoryRequestSchema,
   healthResponseSchema,
   updateSettingsRequestSchema,
 } from '../shared/contracts/api';
+import { detectSensitive } from './security/sensitive';
 import type { ServerConfig } from './config/env';
 import { openDatabase } from './persistence/db';
 import { currentSchemaVersion, runMigrations } from './persistence/migrate';
@@ -122,14 +124,36 @@ export function buildApp(config: ServerConfig): BuildAppResult {
     return reply;
   });
 
-  app.get('/api/memories', async () => {
-    return { memories: repos.memories.listActive() };
+  app.get('/api/memories', async (request) => {
+    const { q } = request.query as { q?: string };
+    const memories =
+      q && q.trim().length > 0 ? repos.memories.search(q.trim()) : repos.memories.listActive();
+    return { memories };
   });
 
   app.post('/api/memories', async (request, reply) => {
     const parsed = createMemoryRequestSchema.safeParse(request.body);
     if (!parsed.success) {
       return sendError(reply, 400, 'invalid_request', 'Invalid memory payload');
+    }
+    const duplicate = repos.memories.findActiveDuplicate(parsed.data.value);
+    if (duplicate && !parsed.data.allowDuplicate) {
+      return sendError(
+        reply,
+        409,
+        'duplicate_memory',
+        `A memory with the same content already exists: "${duplicate.value}"`,
+      );
+    }
+    // Sensitive content is never stored silently — the owner must confirm.
+    const sensitiveMatch = detectSensitive(parsed.data.value);
+    if (sensitiveMatch && !parsed.data.confirmSensitive) {
+      return sendError(
+        reply,
+        409,
+        'sensitive_confirmation_required',
+        `This looks sensitive (${sensitiveMatch.reason}). Confirm before JARVIS stores it.`,
+      );
     }
     const memory = repos.memories.create({
       kind: parsed.data.kind,
@@ -138,8 +162,23 @@ export function buildApp(config: ServerConfig): BuildAppResult {
       tags: parsed.data.tags ?? [],
       projectId: parsed.data.projectId ?? null,
       source: 'user_explicit',
+      sourceDetail: 'memory panel',
+      sensitive: sensitiveMatch !== null,
     });
     return reply.status(201).send({ memory });
+  });
+
+  app.patch('/api/memories/:id', async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = updateMemoryRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(reply, 400, 'invalid_request', 'Invalid memory update');
+    }
+    const memory = repos.memories.update(id, parsed.data);
+    if (!memory) {
+      return sendError(reply, 404, 'not_found', 'Memory not found or archived');
+    }
+    return { memory };
   });
 
   // DELETE archives — "forget" never destroys historical references.

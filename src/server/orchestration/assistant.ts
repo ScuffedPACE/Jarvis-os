@@ -6,6 +6,7 @@ import type { Repositories } from '../repositories';
 import type { ModelProvider } from '../providers/model';
 import { ModelProviderError } from '../providers/model';
 import { MockMailTool } from '../providers/tools/mockMailTool';
+import { detectSensitive } from '../security/sensitive';
 import { buildContext } from './contextBuilder';
 import type { Router } from './router';
 
@@ -183,6 +184,39 @@ async function handleMemoryWrite(
   const { repos } = deps;
   const parsed = parseMemoryRequest(input);
 
+  // Duplicate guard: repeating a memory should not create a second copy.
+  const duplicate = repos.memories.findActiveDuplicate(parsed.value);
+  if (duplicate) {
+    const text = `I already have that saved${duplicate.kind === 'preference' ? ' as a preference' : ''}: "${duplicate.value}". Nothing new was stored — you can review it in Memory.`;
+    const message = repos.conversations.addMessage({
+      conversationId,
+      role: 'assistant',
+      content: text,
+      provider: 'system',
+      model: null,
+    });
+    emitCompleted(emit, envelope, message);
+    return;
+  }
+
+  // Sensitive content is never stored silently from conversation.
+  const sensitiveMatch = detectSensitive(parsed.value);
+  if (sensitiveMatch) {
+    const text =
+      `I didn't save that automatically because ${sensitiveMatch.reason}. ` +
+      `If you really want me to keep it, add it deliberately in the Memory panel ` +
+      `(it will ask you to confirm), or rephrase it without the sensitive part.`;
+    const message = repos.conversations.addMessage({
+      conversationId,
+      role: 'assistant',
+      content: text,
+      provider: 'system',
+      model: null,
+    });
+    emitCompleted(emit, envelope, message);
+    return;
+  }
+
   // Persist first; only claim success after the database write succeeded.
   const memory: Memory = repos.memories.create({
     kind: parsed.kind,
@@ -190,6 +224,7 @@ async function handleMemoryWrite(
     memoryKey: parsed.memoryKey,
     tags: parsed.tags,
     source: 'user_explicit',
+    sourceDetail: 'conversation',
     projectId,
   });
 
@@ -201,7 +236,14 @@ async function handleMemoryWrite(
     }),
   );
 
-  const text = `Saved. I'll remember: "${parsed.value}". You can review or archive this any time in Memory.`;
+  const kindLabels: Partial<Record<Memory['kind'], string>> = {
+    preference: 'as a preference',
+    task: 'as a task',
+    decision: 'as a decision',
+    lesson: 'as a lesson learned',
+    personal_fact: 'as a personal fact',
+  };
+  const text = `Saved${kindLabels[memory.kind] ? ` ${kindLabels[memory.kind]}` : ''}. I'll remember: "${parsed.value}". You can review or archive this any time in Memory.`;
   const message = repos.conversations.addMessage({
     conversationId,
     role: 'assistant',
@@ -326,7 +368,7 @@ export function parseMemoryRequest(input: string): {
     .replace(/^remember\s+(that\s+)?/i, '')
     .trim()
     .replace(/[.\s]+$/, '');
-  const kind: MemoryKind = /\bprefer|approval|always|never\b/i.test(value) ? 'preference' : 'note';
+  const kind: MemoryKind = classifyMemoryKind(value);
   const memoryKey = value
     .toLowerCase()
     .split(/[^a-z0-9]+/)
@@ -334,6 +376,17 @@ export function parseMemoryRequest(input: string): {
     .slice(0, 6)
     .join('-');
   return { kind, value, memoryKey: memoryKey || null, tags: [] };
+}
+
+/** Deterministic memory-kind classification from the phrasing of the request. */
+export function classifyMemoryKind(value: string): MemoryKind {
+  const lower = value.toLowerCase();
+  if (/^to\s|\bi (need|have) to\b|\bdon'?t forget\b|\btodo\b/.test(lower)) return 'task';
+  if (/\b(we|i) decided\b|\bdecision\b/.test(lower)) return 'decision';
+  if (/\blesson\b|\b(we|i) learned\b/.test(lower)) return 'lesson';
+  if (/\bprefer|approval|always|never\b/.test(lower)) return 'preference';
+  if (/\b(my|i am|i'm|i live|i was born|my name)\b/.test(lower)) return 'personal_fact';
+  return 'note';
 }
 
 function routeLabel(route: RouteResult): string {

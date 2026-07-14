@@ -88,11 +88,42 @@ export async function decideAction(
   return body.action;
 }
 
-export async function listMemories(): Promise<Memory[]> {
-  const response = await fetch('/api/memories');
+export async function listMemories(query?: string): Promise<Memory[]> {
+  const url = query ? `/api/memories?q=${encodeURIComponent(query)}` : '/api/memories';
+  const response = await fetch(url);
   if (!response.ok) await parseFailure(response);
   const body = (await response.json()) as { memories: Memory[] };
   return body.memories;
+}
+
+export async function createMemory(payload: {
+  kind: Memory['kind'];
+  value: string;
+  confirmSensitive?: boolean;
+  allowDuplicate?: boolean;
+}): Promise<Memory> {
+  const response = await fetch('/api/memories', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) await parseFailure(response);
+  const body = (await response.json()) as { memory: Memory };
+  return body.memory;
+}
+
+export async function updateMemory(
+  id: string,
+  patch: { value?: string; kind?: Memory['kind']; tags?: string[] },
+): Promise<Memory> {
+  const response = await fetch(`/api/memories/${id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!response.ok) await parseFailure(response);
+  const body = (await response.json()) as { memory: Memory };
+  return body.memory;
 }
 
 export async function archiveMemory(id: string): Promise<Memory> {

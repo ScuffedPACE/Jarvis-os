@@ -26,7 +26,13 @@ export function buildContext(
 ): BuiltContext {
   const project = repos.projects.findActive();
   const settings = repos.settings.get();
-  const memories = selectRelevantMemories(repos.memories.listActive(), input);
+  // Project isolation: a memory scoped to one project never leaks into
+  // another project's conversations. Global memories (no project) always
+  // remain eligible.
+  const eligible = repos.memories
+    .listActive()
+    .filter((m) => m.projectId === null || m.projectId === (project?.id ?? null));
+  const memories = selectRelevantMemories(eligible, input);
 
   const sections: string[] = [buildPersonality(settings.explanationDepth)];
 
