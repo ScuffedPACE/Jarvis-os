@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '../../src/shared/constants';
 import {
   createBackup,
   restoreBackup,
@@ -49,7 +50,7 @@ describe('backup', () => {
     const out = tempDir();
     const manifest = await createBackup(ctx.dir, out);
     expect(fs.existsSync(path.join(out, DB_FILENAME))).toBe(true);
-    expect(manifest.schemaVersion).toBe(2);
+    expect(manifest.schemaVersion).toBe(SCHEMA_VERSION);
     expect(manifest.tableCounts.projects).toBe(1);
     expect(manifest.tableCounts.messages).toBe(1);
     expect(manifest.tableCounts.memories).toBe(1);

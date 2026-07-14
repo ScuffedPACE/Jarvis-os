@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_INPUT_LENGTH } from '../../src/shared/constants';
+import { MAX_INPUT_LENGTH, SCHEMA_VERSION } from '../../src/shared/constants';
 import { activityEventSchema } from '../../src/shared/schemas/activity';
 import { bootstrapResponseSchema, healthResponseSchema } from '../../src/shared/contracts/api';
 import { createTestApp, parseNdjson, type TestApp } from '../helpers/testApp';
@@ -16,7 +16,7 @@ describe('health and bootstrap', () => {
     const res = await ctx.app.inject({ method: 'GET', url: '/api/health' });
     expect(res.statusCode).toBe(200);
     const parsed = healthResponseSchema.parse(res.json());
-    expect(parsed.schemaVersion).toBe(2);
+    expect(parsed.schemaVersion).toBe(SCHEMA_VERSION);
   });
 
   it('bootstrap matches the contract, reports honest provider status, and leaks no secrets', async () => {

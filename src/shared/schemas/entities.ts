@@ -79,22 +79,38 @@ export const mailDraftSchema = z.object({
 
 export const pendingActionStatusSchema = z.enum([
   'pending',
+  'approved',
   'simulated_completed',
+  'completed',
+  'failed',
   'cancelled',
   'expired',
 ]);
+
+/** Generic action payload; each executor validates its own shape. */
+export const actionPayloadSchema = z.record(z.string(), z.unknown());
 
 export const pendingActionSchema = z.object({
   id: z.string().uuid(),
   requestId: z.string().uuid(),
   toolName: z.string(),
   actionType: z.string(),
-  payload: mailDraftSchema,
+  payload: actionPayloadSchema,
+  /** One-line human description of exactly what will happen. */
+  summary: z.string(),
+  /** Affected account, project, or system. */
+  target: z.string(),
+  /** Why JARVIS proposed this action. */
+  reason: z.string(),
+  /** Possible consequences the owner should weigh. */
+  consequences: z.string(),
   status: pendingActionStatusSchema,
   expiresAt: isoTimestamp,
   createdAt: isoTimestamp,
   decidedAt: isoTimestamp.nullable(),
   decidedBy: z.string().nullable(),
+  executedAt: isoTimestamp.nullable(),
+  executionError: z.string().nullable(),
 });
 
 export const explanationDepthSchema = z.enum(['simple', 'normal', 'technical']);

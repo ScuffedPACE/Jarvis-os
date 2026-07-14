@@ -290,7 +290,11 @@ async function handleMockMail(
     requestId,
     toolName: tool.name,
     actionType: 'simulated_send',
-    payload: result.draft,
+    payload: result.draft as unknown as Record<string, unknown>,
+    summary: `Record a simulated send of "${result.draft.subject}" to ${result.draft.to}`,
+    target: 'Simulated mail (no real account connected)',
+    reason: 'You asked JARVIS to draft this email.',
+    consequences: 'Nothing is actually sent in this prototype; only the decision is recorded.',
     ttlMs: PENDING_ACTION_TTL_MS,
   });
 
@@ -303,7 +307,7 @@ async function handleMockMail(
         actionType: action.actionType,
         tool: tool.name,
         expiresAt: action.expiresAt,
-        draft: result.draft,
+        action,
       },
     }),
   );

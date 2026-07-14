@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '../../../src/shared/constants';
 import { openDatabase } from '../../../src/server/persistence/db';
 import { currentSchemaVersion, defaultMigrationsDir, runMigrations } from '../../../src/server/persistence/migrate';
 import { createRepositories } from '../../../src/server/repositories';
@@ -40,7 +41,7 @@ describe('migration 002 (memory v2)', () => {
     // Now run the full migration set — the same code path as server startup.
     const result = runMigrations(db);
     expect(result.applied).toContain('002_memory_v2.sql');
-    expect(currentSchemaVersion(db)).toBe(2);
+    expect(currentSchemaVersion(db)).toBe(SCHEMA_VERSION);
 
     const repos = createRepositories(db);
     const migrated = repos.memories.findById('11111111-1111-4111-8111-111111111111');

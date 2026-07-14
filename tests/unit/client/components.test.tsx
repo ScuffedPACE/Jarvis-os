@@ -65,17 +65,24 @@ describe('ApprovalCard', () => {
     toolName: 'mock_mail',
     actionType: 'simulated_send',
     payload: { to: 'collaborator@example.com', subject: 'Update', body: 'Ready tomorrow.' },
+    summary: 'Record a simulated send of "Update" to collaborator@example.com',
+    target: 'Simulated mail (no real account connected)',
+    reason: 'You asked JARVIS to draft this email.',
+    consequences: 'Nothing is actually sent in this prototype.',
     status: 'pending',
     expiresAt: new Date(Date.now() + 60000).toISOString(),
     createdAt: new Date().toISOString(),
     decidedAt: null,
     decidedBy: null,
+    executedAt: null,
+    executionError: null,
   };
 
   it('shows the stored draft, is labeled simulated, and records decisions', async () => {
     const onDecide = vi.fn().mockResolvedValue(undefined);
     render(<ApprovalCard action={action} onDecide={onDecide} />);
-    expect(screen.getByText(/collaborator@example.com/)).toBeInTheDocument();
+    expect(screen.getAllByText(/collaborator@example.com/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/Ready tomorrow/)).toBeInTheDocument();
     expect(screen.getAllByText(/simulated/i).length).toBeGreaterThan(0);
     await userEvent.click(screen.getByRole('button', { name: /Approve simulated send/ }));
     expect(onDecide).toHaveBeenCalledWith('approve');

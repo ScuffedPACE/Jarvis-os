@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { SCHEMA_VERSION } from '../../../src/shared/constants';
 import { runMigrations, currentSchemaVersion } from '../../../src/server/persistence/migrate';
 import { seedDatabase, SEED_PROJECT_ID } from '../../../src/server/persistence/seed';
 import { createTestDb, type TestDb } from '../../helpers/testDb';
@@ -13,7 +14,7 @@ afterEach(() => {
 describe('migrations', () => {
   it('creates the current schema version on a fresh database', () => {
     ctx = createTestDb();
-    expect(currentSchemaVersion(ctx.db)).toBe(2);
+    expect(currentSchemaVersion(ctx.db)).toBe(SCHEMA_VERSION);
     const tables = ctx.db
       .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
       .all() as Array<{ name: string }>;
@@ -120,16 +121,49 @@ describe('pending actions repository', () => {
     expect(ctx.repos.pendingActions.listPending()).toHaveLength(1);
   });
 
-  it('approve records simulated_completed with decision time and actor', () => {
+  it('approve records the decision, then execution is recorded exactly once', () => {
     ctx = createTestDb();
     const action = createAction(ctx.repos);
     const outcome = ctx.repos.pendingActions.decide(action.id, 'approve', 'local-owner');
     expect(outcome.ok).toBe(true);
     if (outcome.ok) {
-      expect(outcome.action.status).toBe('simulated_completed');
+      expect(outcome.action.status).toBe('approved');
       expect(outcome.action.decidedAt).not.toBeNull();
       expect(outcome.action.decidedBy).toBe('local-owner');
     }
+    const executed = ctx.repos.pendingActions.recordExecution(action.id, {
+      status: 'simulated_completed',
+    });
+    expect(executed?.status).toBe('simulated_completed');
+    expect(executed?.executedAt).not.toBeNull();
+    // Double execution is impossible.
+    expect(
+      ctx.repos.pendingActions.recordExecution(action.id, { status: 'completed' }),
+    ).toBeNull();
+  });
+
+  it('execution failures are recorded honestly and cannot be re-run', () => {
+    ctx = createTestDb();
+    const action = createAction(ctx.repos);
+    ctx.repos.pendingActions.decide(action.id, 'approve', 'local-owner');
+    const failed = ctx.repos.pendingActions.recordExecution(action.id, {
+      status: 'failed',
+      error: 'The mail service was unreachable.',
+    });
+    expect(failed?.status).toBe('failed');
+    expect(failed?.executionError).toContain('unreachable');
+    expect(
+      ctx.repos.pendingActions.recordExecution(action.id, { status: 'completed' }),
+    ).toBeNull();
+  });
+
+  it('execution is impossible without a prior approval', () => {
+    ctx = createTestDb();
+    const action = createAction(ctx.repos);
+    expect(
+      ctx.repos.pendingActions.recordExecution(action.id, { status: 'completed' }),
+    ).toBeNull();
+    expect(ctx.repos.pendingActions.findById(action.id)?.status).toBe('pending');
   });
 
   it('cancel records cancelled', () => {
@@ -159,7 +193,7 @@ describe('pending actions repository', () => {
       ok: false,
       reason: 'already_decided',
     });
-    expect(ctx.repos.pendingActions.findById(action.id)?.status).toBe('simulated_completed');
+    expect(ctx.repos.pendingActions.findById(action.id)?.status).toBe('approved');
   });
 
   it('unknown action ids are not found', () => {

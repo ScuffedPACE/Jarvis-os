@@ -14,12 +14,14 @@ import {
   updateSettingsRequestSchema,
 } from '../shared/contracts/api';
 import { detectSensitive } from './security/sensitive';
+import { pendingActionStatusSchema } from '../shared/schemas/entities';
 import type { ServerConfig } from './config/env';
 import { openDatabase } from './persistence/db';
 import { currentSchemaVersion, runMigrations } from './persistence/migrate';
 import { seedDatabase } from './persistence/seed';
 import { createRepositories, type Repositories } from './repositories';
 import { createModelProvider, type ModelProvider } from './providers/model';
+import { createDefaultActionRegistry } from './actions/registry';
 import { RuleBasedRouter } from './orchestration/router';
 import { runAssistantRequest } from './orchestration/assistant';
 import { sendError } from './security/errors';
@@ -37,6 +39,7 @@ export function buildApp(config: ServerConfig): BuildAppResult {
   seedDatabase(repos);
   const provider = createModelProvider(config);
   const router = new RuleBasedRouter();
+  const actionRegistry = createDefaultActionRegistry();
 
   const app = Fastify({
     logger: false,
@@ -220,7 +223,47 @@ export function buildApp(config: ServerConfig): BuildAppResult {
           return sendError(reply, 409, 'already_decided', 'This action was already decided');
       }
     }
-    return { action: outcome.action };
+    if (outcome.action.status !== 'approved') {
+      return { action: outcome.action }; // cancelled — nothing executes
+    }
+
+    // Approval applies to exactly this action; execution happens exactly
+    // once, and a missing or failing executor is recorded honestly.
+    const executor = actionRegistry.get(outcome.action.actionType);
+    if (!executor) {
+      const failed = repos.pendingActions.recordExecution(actionId, {
+        status: 'failed',
+        error: `No executor is enabled for "${outcome.action.actionType}". Nothing was done.`,
+      });
+      return { action: failed ?? outcome.action };
+    }
+    try {
+      const result = await executor.execute(outcome.action);
+      const executed = repos.pendingActions.recordExecution(actionId, { status: result.status });
+      return { action: executed ?? outcome.action };
+    } catch (error) {
+      const failed = repos.pendingActions.recordExecution(actionId, {
+        status: 'failed',
+        error:
+          error instanceof Error && error.name === 'ActionExecutionError'
+            ? error.message
+            : 'The action failed while executing. Nothing may have been changed — check the target.',
+      });
+      return { action: failed ?? outcome.action };
+    }
+  });
+
+  // Unified action audit trail (pending, executed, failed, cancelled, expired).
+  app.get('/api/actions', async (request, reply) => {
+    const { status, limit } = request.query as { status?: string; limit?: string };
+    const parsedStatus = status ? pendingActionStatusSchema.safeParse(status) : undefined;
+    if (parsedStatus && !parsedStatus.success) {
+      return sendError(reply, 400, 'invalid_request', 'Unknown action status filter');
+    }
+    const parsedLimit = Math.min(Math.max(Number(limit ?? 50) || 50, 1), 200);
+    return {
+      actions: repos.pendingActions.listHistory(parsedLimit, parsedStatus?.data),
+    };
   });
 
   // Production: serve the built client from Fastify.

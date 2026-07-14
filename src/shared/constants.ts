@@ -1,5 +1,5 @@
 export const APP_VERSION = '0.2.0';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Maximum accepted length for a user request, in characters. */
 export const MAX_INPUT_LENGTH = 8000;

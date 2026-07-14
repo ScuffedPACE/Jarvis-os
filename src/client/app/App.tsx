@@ -115,18 +115,7 @@ export default function App() {
           dispatch({ type: 'TOOL_STARTED' });
           break;
         case 'permission.required':
-          setPendingAction({
-            id: event.payload.actionId,
-            requestId: event.requestId,
-            toolName: event.payload.tool,
-            actionType: event.payload.actionType,
-            payload: event.payload.draft,
-            status: 'pending',
-            expiresAt: event.payload.expiresAt,
-            createdAt: event.occurredAt,
-            decidedAt: null,
-            decidedBy: null,
-          });
+          setPendingAction(event.payload.action);
           dispatch({ type: 'PERMISSION_REQUIRED', actionId: event.payload.actionId });
           break;
         case 'memory.saved':

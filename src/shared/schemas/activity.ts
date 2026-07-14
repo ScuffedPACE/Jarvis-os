@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { routeResultSchema } from './route';
-import { mailDraftSchema, messageSchema } from './entities';
+import { messageSchema, pendingActionSchema } from './entities';
 
 /**
  * Every event streamed over /api/assistant/stream is one of these envelopes,
@@ -70,7 +70,7 @@ export const activityEventSchema = z.discriminatedUnion('eventType', [
       actionType: z.string(),
       tool: z.string(),
       expiresAt: z.string(),
-      draft: mailDraftSchema,
+      action: pendingActionSchema,
     }),
   }),
   z.object({
