@@ -40,6 +40,38 @@ describe('context construction boundaries', () => {
     expect(built.system).not.toContain('prototype secret note');
   });
 
+  it('injects the owner-selected explanation depth into the system prompt', () => {
+    ctx = createTestDb();
+    seedDatabase(ctx.repos);
+    const conversation = ctx.repos.conversations.create({ projectId: null, title: 't' });
+    const route = new RuleBasedRouter().route(crypto.randomUUID(), 'hello');
+
+    expect(buildContext(ctx.repos, route, conversation, 'hello').system).toContain(
+      'Explanation depth: NORMAL',
+    );
+    ctx.repos.settings.update({ explanationDepth: 'simple' });
+    expect(buildContext(ctx.repos, route, conversation, 'hello').system).toContain(
+      'Explanation depth: SIMPLE',
+    );
+    ctx.repos.settings.update({ explanationDepth: 'technical' });
+    expect(buildContext(ctx.repos, route, conversation, 'hello').system).toContain(
+      'Explanation depth: TECHNICAL',
+    );
+  });
+
+  it('separates owner preferences from other memories in the prompt', () => {
+    ctx = createTestDb();
+    seedDatabase(ctx.repos);
+    const conversation = ctx.repos.conversations.create({ projectId: null, title: 't' });
+    ctx.repos.memories.create({ kind: 'preference', value: 'Prefers approval before actions' });
+    ctx.repos.memories.create({ kind: 'note', value: 'the approval demo runs tonight' });
+    const route = new RuleBasedRouter().route(crypto.randomUUID(), 'what about approval tonight?');
+    const built = buildContext(ctx.repos, route, conversation, 'what about approval tonight?');
+    expect(built.system).toContain("Farhan's saved preferences");
+    expect(built.system).toContain('Prefers approval before actions');
+    expect(built.system).toContain('[note] the approval demo runs tonight');
+  });
+
   it('keyword relevance is bounded and deterministic', () => {
     const memories = Array.from({ length: 20 }, (_, i) => ({
       id: crypto.randomUUID(),

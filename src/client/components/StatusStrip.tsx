@@ -1,5 +1,5 @@
 import type { AppState } from '../app/stateMachine';
-import type { ProviderStatus } from '../../shared/types';
+import type { ExplanationDepth, ProviderStatus } from '../../shared/types';
 
 interface StatusStripProps {
   appState: AppState;
@@ -10,6 +10,8 @@ interface StatusStripProps {
   synthesisSupported: boolean;
   autoSpeak: boolean;
   onToggleAutoSpeak: () => void;
+  explanationDepth: ExplanationDepth;
+  onChangeExplanationDepth: (depth: ExplanationDepth) => void;
 }
 
 /**
@@ -25,6 +27,8 @@ export function StatusStrip({
   synthesisSupported,
   autoSpeak,
   onToggleAutoSpeak,
+  explanationDepth,
+  onChangeExplanationDepth,
 }: StatusStripProps) {
   return (
     <footer className="status-strip" aria-label="System status">
@@ -66,6 +70,26 @@ export function StatusStrip({
       >
         Auto-speak: {autoSpeak ? 'on' : 'off'}
       </button>
+      <label className="item" style={{ gap: 6 }}>
+        Explain:
+        <select
+          aria-label="Explanation depth"
+          value={explanationDepth}
+          onChange={(e) => onChangeExplanationDepth(e.target.value as ExplanationDepth)}
+          style={{
+            background: 'transparent',
+            color: 'inherit',
+            border: '1px solid var(--line, #2a3a4a)',
+            borderRadius: 4,
+            fontSize: 11,
+            padding: '1px 4px',
+          }}
+        >
+          <option value="simple">simple</option>
+          <option value="normal">normal</option>
+          <option value="technical">technical</option>
+        </select>
+      </label>
       <span className="item" style={{ marginLeft: 'auto' }}>
         State: {appState}
         {appVersion ? ` · v${appVersion}` : ''}

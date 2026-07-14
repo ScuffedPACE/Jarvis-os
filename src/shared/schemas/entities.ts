@@ -77,14 +77,21 @@ export const pendingActionSchema = z.object({
   decidedBy: z.string().nullable(),
 });
 
+export const explanationDepthSchema = z.enum(['simple', 'normal', 'technical']);
+
 export const settingsSchema = z.object({
   autoSpeak: z.boolean(),
   voiceUri: z.string().nullable(),
+  /** Spoken response rate (0.5–2, browser speechSynthesis range). */
+  speechRate: z.number().min(0.5).max(2),
+  explanationDepth: explanationDepthSchema,
 });
 
 export const defaultSettings: Settings = {
   autoSpeak: true,
   voiceUri: null,
+  speechRate: 1,
+  explanationDepth: 'normal',
 };
 
 export type Project = z.infer<typeof projectSchema>;
@@ -97,3 +104,4 @@ export type MailDraft = z.infer<typeof mailDraftSchema>;
 export type PendingAction = z.infer<typeof pendingActionSchema>;
 export type PendingActionStatus = z.infer<typeof pendingActionStatusSchema>;
 export type Settings = z.infer<typeof settingsSchema>;
+export type ExplanationDepth = z.infer<typeof explanationDepthSchema>;

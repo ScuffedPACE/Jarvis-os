@@ -174,10 +174,17 @@ describe('pending actions repository', () => {
 describe('settings repository', () => {
   it('returns defaults, persists partial updates', () => {
     ctx = createTestDb();
-    expect(ctx.repos.settings.get()).toEqual({ autoSpeak: true, voiceUri: null });
-    const updated = ctx.repos.settings.update({ autoSpeak: false });
+    expect(ctx.repos.settings.get()).toEqual({
+      autoSpeak: true,
+      voiceUri: null,
+      speechRate: 1,
+      explanationDepth: 'normal',
+    });
+    const updated = ctx.repos.settings.update({ autoSpeak: false, explanationDepth: 'simple' });
     expect(updated.autoSpeak).toBe(false);
+    expect(updated.explanationDepth).toBe('simple');
     ctx = ctx.reopen();
     expect(ctx.repos.settings.get().autoSpeak).toBe(false);
+    expect(ctx.repos.settings.get().explanationDepth).toBe('simple');
   });
 });

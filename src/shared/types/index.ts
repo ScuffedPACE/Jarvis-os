@@ -14,6 +14,7 @@ export type {
   PendingAction,
   PendingActionStatus,
   Settings,
+  ExplanationDepth,
 } from '../schemas/entities';
 export type { ActivityEvent, ActivityEventType } from '../schemas/activity';
 export type {

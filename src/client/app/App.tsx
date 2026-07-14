@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { ActivityEvent } from '../../shared/schemas/activity';
 import type { BootstrapResponse } from '../../shared/contracts/api';
-import type { Message, PendingAction } from '../../shared/types';
+import type { ExplanationDepth, Message, PendingAction } from '../../shared/types';
 import {
   decideAction,
   fetchBootstrap,
@@ -49,6 +49,7 @@ export default function App() {
   const [events, setEvents] = useState<ActivityEvent[]>([]);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [autoSpeak, setAutoSpeak] = useState(true);
+  const [explanationDepth, setExplanationDepth] = useState<ExplanationDepth>('normal');
   const [memoryCount, setMemoryCount] = useState(0);
   const [view, setView] = useState<NavView>('home');
   const [seededText, setSeededText] = useState('');
@@ -77,6 +78,7 @@ export default function App() {
         setMessages(data.messages);
         setConversationId(data.conversation?.id);
         setAutoSpeak(data.settings.autoSpeak);
+        setExplanationDepth(data.settings.explanationDepth);
         const firstPending = data.pendingActions[0] ?? null;
         setPendingAction(firstPending);
         dispatch({ type: 'BOOTSTRAP_SUCCEEDED' });
@@ -273,6 +275,16 @@ export default function App() {
     [pendingAction],
   );
 
+  const changeExplanationDepth = useCallback((depth: ExplanationDepth): void => {
+    setExplanationDepth((previous) => {
+      updateSettings({ explanationDepth: depth }).catch(() => {
+        setExplanationDepth(previous);
+        setNotice('Could not save the explanation depth setting.');
+      });
+      return depth;
+    });
+  }, []);
+
   const toggleAutoSpeak = useCallback((): void => {
     const next = !autoSpeak;
     setAutoSpeak(next);
@@ -375,6 +387,8 @@ export default function App() {
         synthesisSupported={speechOutput.synthesisSupported}
         autoSpeak={autoSpeak}
         onToggleAutoSpeak={toggleAutoSpeak}
+        explanationDepth={explanationDepth}
+        onChangeExplanationDepth={changeExplanationDepth}
       />
 
       {machine.state === 'permission' && pendingAction && (

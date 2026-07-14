@@ -1,7 +1,7 @@
 import { CONTEXT_MEMORY_LIMIT, CONTEXT_MESSAGE_LIMIT } from '../../shared/constants';
 import type { Conversation, Memory, Project, RouteResult } from '../../shared/types';
 import type { Repositories } from '../repositories';
-import { JARVIS_PERSONALITY } from './personality';
+import { buildPersonality } from './personality';
 
 export interface BuiltContext {
   system: string;
@@ -25,15 +25,23 @@ export function buildContext(
   input: string,
 ): BuiltContext {
   const project = repos.projects.findActive();
+  const settings = repos.settings.get();
   const memories = selectRelevantMemories(repos.memories.listActive(), input);
 
-  const sections: string[] = [JARVIS_PERSONALITY];
+  const sections: string[] = [buildPersonality(settings.explanationDepth)];
 
   if (project) {
     sections.push(`Active project: ${project.name}\nSummary: ${project.summary}`);
   }
-  if (memories.length > 0) {
-    const lines = memories.map((m) => `- [${m.kind}] ${m.value}`);
+  const preferences = memories.filter((m) => m.kind === 'preference');
+  const otherMemories = memories.filter((m) => m.kind !== 'preference');
+  if (preferences.length > 0) {
+    sections.push(
+      `Farhan's saved preferences (respect these):\n${preferences.map((m) => `- ${m.value}`).join('\n')}`,
+    );
+  }
+  if (otherMemories.length > 0) {
+    const lines = otherMemories.map((m) => `- [${m.kind}] ${m.value}`);
     sections.push(`Relevant saved memories:\n${lines.join('\n')}`);
   }
   if (conversation.summary) {
