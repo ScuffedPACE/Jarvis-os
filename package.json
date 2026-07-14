@@ -18,7 +18,10 @@
     "test": "vitest run",
     "test:e2e": "npm run build && node scripts/clean-e2e-data.mjs && playwright test",
     "backup": "tsx scripts/backup.ts",
-    "restore": "tsx scripts/restore.ts"
+    "restore": "tsx scripts/restore.ts",
+    "jarvis": "node scripts/launch.mjs start",
+    "jarvis:stop": "node scripts/launch.mjs stop",
+    "jarvis:status": "node scripts/launch.mjs status"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",

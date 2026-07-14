@@ -67,6 +67,27 @@ with no `.env` at all, the app runs in **mock mode** with the Demo Provider.
   the UI never claims Claude is connected when it isn't. The API key stays on
   the server, is never logged, and never reaches the browser.
 
+## Starting JARVIS (one step)
+
+```sh
+npm run jarvis        # or double-click / run: jarvis.cmd
+```
+
+The launcher checks Ollama (starting it when possible), verifies the
+configured model is installed (printing the exact `ollama pull` command if
+not), warms the model so the first reply is fast, builds on first run, starts
+the server in production mode exactly once (no duplicates), and opens
+http://127.0.0.1:8787 in your browser.
+
+```sh
+npm run jarvis:stop     # clean shutdown
+npm run jarvis:status   # server / Ollama / model state
+node scripts/launch.mjs restart --rebuild   # after pulling code changes
+```
+
+Set `OLLAMA_KEEP_ALIVE` (default `30m`) in `.env` to control how long the
+model stays loaded between requests.
+
 ## Development
 
 ```sh

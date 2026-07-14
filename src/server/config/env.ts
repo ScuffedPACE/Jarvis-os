@@ -14,6 +14,8 @@ export interface ServerConfig {
   ollamaModel: string | null;
   ollamaNumCtx: number;
   ollamaThink: boolean;
+  /** Ollama keep_alive value (e.g. "30m") so the model stays warm between requests. */
+  ollamaKeepAlive: string;
   isProduction: boolean;
 }
 
@@ -56,6 +58,7 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     ollamaModel: process.env.OLLAMA_MODEL?.trim() || null,
     ollamaNumCtx: Number.isFinite(numCtx) && numCtx > 0 ? Math.floor(numCtx) : 4096,
     ollamaThink: (process.env.OLLAMA_THINK ?? 'false').trim().toLowerCase() === 'true',
+    ollamaKeepAlive: process.env.OLLAMA_KEEP_ALIVE?.trim() || '30m',
     isProduction: process.env.NODE_ENV === 'production',
     ...overrides,
   };

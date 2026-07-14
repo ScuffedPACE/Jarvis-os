@@ -85,6 +85,7 @@ export class OllamaModelProvider implements ModelProvider {
           messages: [{ role: 'system', content: request.system }, ...request.messages],
           stream: true,
           think: this.config.ollamaThink,
+          keep_alive: this.config.ollamaKeepAlive,
           options: {
             num_ctx: this.config.ollamaNumCtx,
             num_predict: request.maxTokens ?? 1024,
