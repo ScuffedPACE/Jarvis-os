@@ -504,6 +504,57 @@ describe('memories and settings API', () => {
     expect(approve.json().action.executionError).toContain('No executor');
   });
 
+  it('google endpoints report honest disconnected states', async () => {
+    ctx = createTestApp();
+    const status = await ctx.app.inject({ method: 'GET', url: '/api/google/status' });
+    expect(status.json().configured).toBe(false);
+    expect(status.json().setupMessage).toContain('GOOGLE_CLIENT_ID');
+
+    const mail = await ctx.app.inject({ method: 'GET', url: '/api/mail/messages' });
+    expect(mail.statusCode).toBe(409);
+    expect(mail.json().error.code).toBe('google_not_connected');
+
+    const events = await ctx.app.inject({ method: 'GET', url: '/api/calendar/events' });
+    expect(events.statusCode).toBe(409);
+  });
+
+  it('mail/calendar actions only create approval records; execution without a connection fails honestly', async () => {
+    ctx = createTestApp();
+    const proposal = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/mail/actions',
+      payload: { type: 'send', to: 'a@b.com', subject: 'Hi', body: 'Hello there' },
+    });
+    expect(proposal.statusCode).toBe(201);
+    const action = proposal.json().action;
+    expect(action.status).toBe('pending');
+    expect(action.actionType).toBe('email_send');
+    expect(action.summary).toContain('a@b.com');
+    expect(action.consequences).toContain('cannot be unsent');
+
+    // Approving without a Google connection records an honest failure.
+    const approve = await ctx.app.inject({
+      method: 'POST',
+      url: `/api/actions/${action.id}/decision`,
+      payload: { decision: 'approve' },
+    });
+    expect(approve.json().action.status).toBe('failed');
+    expect(approve.json().action.executionError).toContain('not connected');
+
+    const calProposal = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/calendar/actions',
+      payload: {
+        type: 'respond',
+        eventId: 'evt1',
+        eventSummary: 'Standup',
+        response: 'accepted',
+      },
+    });
+    expect(calProposal.statusCode).toBe(201);
+    expect(calProposal.json().action.actionType).toBe('calendar_respond');
+  });
+
   it('persists settings updates', async () => {
     ctx = createTestApp();
     const res = await ctx.app.inject({

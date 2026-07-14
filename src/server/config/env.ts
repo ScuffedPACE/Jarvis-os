@@ -22,6 +22,9 @@ export interface ServerConfig {
   claudeCliTimeoutMs: number;
   /** Absolute path to a bot-written JSON trading report; null = not connected. */
   tradingReportPath: string | null;
+  /** Google OAuth desktop-app client (owner-created; see docs/INTEGRATIONS.md). */
+  googleClientId: string | null;
+  googleClientSecret: string | null;
   isProduction: boolean;
 }
 
@@ -76,6 +79,8 @@ export function loadConfig(overrides: Partial<ServerConfig> = {}): ServerConfig 
     claudeCliCommand: process.env.CLAUDE_CLI_COMMAND?.trim() || 'claude',
     claudeCliTimeoutMs: Number.isFinite(cliTimeout) && cliTimeout > 0 ? cliTimeout : 120000,
     tradingReportPath: process.env.TRADING_REPORT_PATH?.trim() || null,
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || null,
+    googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || null,
     isProduction: process.env.NODE_ENV === 'production',
     ...overrides,
   };

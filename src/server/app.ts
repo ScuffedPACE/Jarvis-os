@@ -26,6 +26,11 @@ import { createProviderSetup, type ClaudeCliProvider, type ModelProvider } from 
 import { createDefaultActionRegistry } from './actions/registry';
 import { createClaudeCliSendExecutor } from './actions/claudeCliSend';
 import { createFileTradingAdapter } from './trading/fileAdapter';
+import { GoogleAuthManager } from './google/oauth';
+import { GmailClient } from './google/gmail';
+import { CalendarClient } from './google/calendar';
+import { createGoogleExecutors } from './actions/googleActions';
+import { registerGoogleRoutes } from './routes/google';
 import { RuleBasedRouter } from './orchestration/router';
 import { runAssistantRequest } from './orchestration/assistant';
 import { sendError } from './security/errors';
@@ -51,6 +56,20 @@ export function buildApp(
   const claudeCli = overrides.claudeCli ?? (overrides.provider ? null : setup.claudeCli);
   if (claudeCli) {
     actionRegistry.register(createClaudeCliSendExecutor(repos, claudeCli));
+  }
+
+  // Google (Gmail + Calendar): official OAuth, tokens in the gitignored data
+  // dir. Executors only exist behind the approval system.
+  const googleAuth = new GoogleAuthManager(
+    config.googleClientId,
+    config.googleClientSecret,
+    config.dataDir,
+    `http://${config.host}:${config.port}/api/google/oauth/callback`,
+  );
+  const gmail = new GmailClient(googleAuth);
+  const calendar = new CalendarClient(googleAuth);
+  for (const executor of createGoogleExecutors(gmail, calendar)) {
+    actionRegistry.register(executor);
   }
 
   const app = Fastify({
@@ -305,16 +324,27 @@ export function buildApp(
       const executed = repos.pendingActions.recordExecution(actionId, { status: result.status });
       return { action: executed ?? outcome.action };
     } catch (error) {
+      // Only known, safe error types surface their message; anything else
+      // gets a generic line (never a stack trace).
+      const SAFE_ERROR_NAMES = new Set([
+        'ActionExecutionError',
+        'GoogleAuthError',
+        'GmailError',
+        'CalendarError',
+        'ModelProviderError',
+      ]);
       const failed = repos.pendingActions.recordExecution(actionId, {
         status: 'failed',
         error:
-          error instanceof Error && error.name === 'ActionExecutionError'
+          error instanceof Error && SAFE_ERROR_NAMES.has(error.name)
             ? error.message
             : 'The action failed while executing. Nothing may have been changed — check the target.',
       });
       return { action: failed ?? outcome.action };
     }
   });
+
+  registerGoogleRoutes(app, { auth: googleAuth, gmail, calendar, repos, provider });
 
   // Trading-bot monitoring (read-only; no execution path exists).
   const tradingAdapter = createFileTradingAdapter(config.tradingReportPath);

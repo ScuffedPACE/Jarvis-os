@@ -19,6 +19,8 @@ import { ActivityRail } from '../features/activity/ActivityRail';
 import { ApprovalCard } from '../features/permissions/ApprovalCard';
 import { MemoryPanel } from '../features/memory/MemoryPanel';
 import { ProjectsPanel } from '../features/projects/ProjectsPanel';
+import { MailPanel } from '../features/google/MailPanel';
+import { CalendarPanel } from '../features/google/CalendarPanel';
 import { useSpeechInput } from '../features/voice/useSpeechInput';
 import { useSpeechOutput } from '../features/voice/useSpeechOutput';
 
@@ -271,6 +273,12 @@ export default function App() {
     [pendingAction, loadBootstrap],
   );
 
+  // Panels (Mail/Calendar) propose actions; the shared approval card decides.
+  const handlePanelAction = useCallback((action: PendingAction): void => {
+    setPendingAction(action);
+    dispatch({ type: 'PERMISSION_REQUIRED', actionId: action.id });
+  }, []);
+
   const changeExplanationDepth = useCallback((depth: ExplanationDepth): void => {
     setExplanationDepth((previous) => {
       updateSettings({ explanationDepth: depth }).catch(() => {
@@ -396,6 +404,14 @@ export default function App() {
       )}
 
       {view === 'projects' && <ProjectsPanel onClose={() => setView('home')} />}
+
+      {view === 'mail' && (
+        <MailPanel onClose={() => setView('home')} onActionCreated={handlePanelAction} />
+      )}
+
+      {view === 'calendar' && (
+        <CalendarPanel onClose={() => setView('home')} onActionCreated={handlePanelAction} />
+      )}
     </div>
   );
 }

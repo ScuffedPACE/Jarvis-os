@@ -8,7 +8,7 @@ test.describe('JARVIS OS demo flows (1440x900)', () => {
     await expect(page.getByText('Demo Provider (no real model)')).toBeVisible();
     await expect(page.getByText('Demo Provider', { exact: true })).toBeVisible();
     // Planned areas are visibly disabled, not pretending to work.
-    await expect(page.getByRole('button', { name: /Calendar/ })).toBeDisabled();
+    await expect(page.getByRole('button', { name: /Files/ })).toBeDisabled();
     await expectNoHorizontalOverflow(page);
     expect(guard.errors).toEqual([]);
   });

@@ -51,10 +51,13 @@ describe('LeftNav planned labeling', () => {
     render(
       <LeftNav view="home" onNavigate={() => undefined} appState="idle" voiceStatusLabel="ready" />,
     );
-    const mail = screen.getByRole('button', { name: /Mail/ });
-    expect(mail).toBeDisabled();
-    expect(screen.getAllByText('Planned').length).toBeGreaterThanOrEqual(5);
+    const files = screen.getByRole('button', { name: /Files/ });
+    expect(files).toBeDisabled();
+    expect(screen.getAllByText('Planned').length).toBeGreaterThanOrEqual(4);
     expect(screen.getByRole('button', { name: /Home/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Mail/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Calendar/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /Projects/ })).toBeEnabled();
   });
 });
 
