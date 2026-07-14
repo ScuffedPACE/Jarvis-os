@@ -81,6 +81,29 @@ export function buildApp(
     db.close();
   });
 
+  // Local-API hardening: browsers attach Origin to cross-site requests and
+  // Host to everything. Rejecting foreign origins blocks CSRF against this
+  // powerful local API; rejecting foreign hosts blocks DNS-rebinding. The
+  // Vite dev server (5173) is the only additional allowed origin.
+  const loopbackHost = /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
+  const allowedOrigins = new Set([
+    `http://127.0.0.1:${config.port}`,
+    `http://localhost:${config.port}`,
+    'http://127.0.0.1:5173',
+    'http://localhost:5173',
+  ]);
+  app.addHook('onRequest', async (request, reply) => {
+    if (!request.url.startsWith('/api/')) return;
+    const host = request.headers.host ?? '';
+    if (!loopbackHost.test(host)) {
+      return sendError(reply, 403, 'forbidden_host', 'This API only accepts local requests.');
+    }
+    const origin = request.headers.origin;
+    if (origin && !allowedOrigins.has(origin.toLowerCase())) {
+      return sendError(reply, 403, 'forbidden_origin', 'Cross-origin requests are not allowed.');
+    }
+  });
+
   // Normalized safe errors; no stack traces reach the browser in production.
   app.setErrorHandler((error: unknown, _request, reply) => {
     const err = error as { statusCode?: number; message?: string };

@@ -10,6 +10,41 @@ afterEach(async () => {
   ctx = null;
 });
 
+describe('local-API request hardening', () => {
+  it('rejects foreign Host headers (DNS-rebinding defense)', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/health',
+      headers: { host: 'evil.example.com' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe('forbidden_host');
+  });
+
+  it('rejects cross-origin browser requests (CSRF defense)', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { host: `127.0.0.1:${8787}`, origin: 'https://evil.example.com' },
+      payload: { autoSpeak: false },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error.code).toBe('forbidden_origin');
+  });
+
+  it('accepts same-origin local requests', async () => {
+    ctx = createTestApp();
+    const res = await ctx.app.inject({
+      method: 'GET',
+      url: '/api/health',
+      headers: { host: '127.0.0.1:8787', origin: 'http://127.0.0.1:8787' },
+    });
+    expect(res.statusCode).toBe(200);
+  });
+});
+
 describe('health and bootstrap', () => {
   it('health matches the shared contract', async () => {
     ctx = createTestApp();
