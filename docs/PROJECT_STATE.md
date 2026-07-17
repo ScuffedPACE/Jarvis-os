@@ -27,10 +27,21 @@
 
 ## Verification state
 
-Full gate at every section commit; latest: lint clean, typecheck clean
-(strict), **156 unit/integration tests**, production build, **10 Playwright
-e2e** (1440×900 / 1024×768 / 390×844, console asserted error-free).
-`npm audit`: 0 vulnerabilities.
+Unattended verification run 2026-07-17: full gate green — lint clean,
+typecheck clean (strict), **156 unit/integration tests**, production build,
+**16 Playwright e2e** (1440×900 / 1024×768 / 390×844, console asserted
+error-free), `npm audit` 0 vulnerabilities. New in that run:
+`tests/e2e/voice.spec.ts` — browser-level voice pipeline with mocked speech
+APIs (hold-to-talk transcription, exactly-one auto-submission, spoken reply
+at the configured rate, Esc interruption of active speech, auto-speak off,
+microphone-denial recovery, sensitive-speech guard, rate/preview settings).
+Lifecycle re-verified live: duplicate-start guard, clean stop (port freed,
+no orphan processes), restart, health/bootstrap/static client.
+
+One notable non-defect from the run: the Demo Provider's fallback reply
+mentions the phrase "Anthropic API key", which the sensitive-speech guard
+correctly refuses to read aloud (with an honest notice). Expected behavior;
+real Ollama replies are unaffected.
 
 Live-verified against real services on the owner's machine:
 - Ollama qwen3:8b-q4_K_M end-to-end (typed + voice, honest attribution,
